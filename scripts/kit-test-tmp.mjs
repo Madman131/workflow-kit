@@ -20,7 +20,9 @@
 // A cleanup or report failure never changes the child's status: it prints a warning.
 //
 // SIGNALS: SIGINT, SIGTERM and SIGHUP are forwarded to the child. The wrapper never sends SIGKILL
-// and never exits before the child does, so a child that ignores a signal keeps the wrapper alive.
+// to the child and never exits before the child does, so a child that ignores a signal keeps the
+// wrapper alive. After the child has died by a fatal signal (SIGKILL included) the wrapper raises
+// that same signal on ITSELF, so its caller sees what happened.
 //
 // DELETION: every delete goes through removeRunDir(), which refuses unless the path is a real
 // directory (not a link), named kt-XXXXXX, directly inside the temp root, and carrying the marker
@@ -29,9 +31,10 @@
 // creates and deletes NOTHING.
 //
 // A KILLED WRAPPER (SIGKILL, power loss) leaves its directory. The next run in the same temp root
-// removes it only when its marker is this tool's, it is yours, and BOTH recorded pids are dead.
-// Limits: a detached grandchild that outlives both is not seen, and neither is a child whose pid was
-// never recorded because the wrapper died between spawning it and rewriting the marker.
+// removes it only when its marker is this tool's, it is yours, it records BOTH pids, and both are
+// dead. A marker with NO child pid is never swept: the wrapper may have died after spawning the child
+// and before recording it, so the child is unknown, not dead. Such a directory stays until the OS
+// removes it. Limit: a detached grandchild that outlives both recorded pids is not seen.
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -137,8 +140,8 @@ export function pidAlive(pid) {
 }
 const isPid = (value) => Number.isSafeInteger(value) && value > 0;
 
-// Remove run directories whose wrapper AND child are both gone. Anything short of that proof,
-// including a kt- directory with no marker, is left alone.
+// Remove run directories whose wrapper AND recorded child are both gone. Anything short of that
+// proof, including a kt- directory with no marker or no recorded child, is left alone.
 export function sweepStale(root, { alive = pidAlive } = {}) {
   const swept = [], warnings = [];
   const uid = typeof process.getuid === "function" ? process.getuid() : null;
@@ -153,8 +156,9 @@ export function sweepStale(root, { alive = pidAlive } = {}) {
     if (!st.isDirectory() || st.uid !== uid) continue;
     const marker = readMarker(dir);
     if (!marker || marker.dir !== name || typeof marker.token !== "string" || !marker.token) continue;
-    if (!isPid(marker.wrapperPid) || (marker.childPid !== null && !isPid(marker.childPid))) continue;
-    if (alive(marker.wrapperPid) || (marker.childPid !== null && alive(marker.childPid))) continue;
+    // No recorded child (null) is an UNKNOWN child, never a dead one.
+    if (!isPid(marker.wrapperPid) || !isPid(marker.childPid)) continue;
+    if (alive(marker.wrapperPid) || alive(marker.childPid)) continue;
     const result = removeRunDir(dir, { root, expect: { dev: st.dev, ino: st.ino, token: marker.token } });
     if (result.removed) swept.push(name);
     else warnings.push(`stale ${dir} left in place: ${result.why}`);

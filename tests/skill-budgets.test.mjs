@@ -67,7 +67,7 @@ test("the kit's own tree passes the budget checker, and npm test actually runs i
   assert.match(runnerSrc, /check-skill-budgets\.mjs/, "run-checks invokes the budget rung");
   assert.match(runnerSrc, /sync-user-orchestrate-skill\.mjs/, "a present user install makes parity a local test rung");
   // v2.48.0: npm test runs the runner INSIDE the temp wrapper, which passes its exit code through.
-  assert.equal(pkg.scripts.test, "node scripts/kit-test-tmp.mjs -- npm run test:inner", "npm test is the wrapped runner");
+  assert.match(pkg.scripts.test, /node scripts\/kit-test-tmp\.mjs -- npm run test:inner --$/, "npm test is the wrapped runner (its canary is pinned in release-v2480-docs)");
   assert.match(pkg.scripts["test:inner"] ?? "", /run-checks\.mjs/, "npm test is the runner (both rungs, combined exit)");
 });
 
@@ -87,16 +87,26 @@ test("npm test runs BOTH rungs: a red budget rung must not preempt the control s
     mkdirSync(path.join(dir, "tests"), { recursive: true });
     cpSync(path.join(KIT, "scripts", "run-checks.mjs"), path.join(dir, "scripts", "run-checks.mjs"));
     cpSync(CHECKER, path.join(dir, "scripts", "check-skill-budgets.mjs"));
+    // v2.48.0: the runner has a second static rung. It must PASS here, or it reddens the run by itself
+    // and this test would stay green with the budget failure dropped from the combined result.
+    cpSync(path.join(KIT, "scripts", "check-temp-paths.mjs"), path.join(dir, "scripts", "check-temp-paths.mjs"));
     writeFileSync(path.join(dir, "skill-shims", "claude", "x.md"), "pointer\n");
     writeFileSync(path.join(dir, "agents", "seat.md"), "seat\n");
     writeFileSync(path.join(dir, "commands", "c.md"), "cmd\n");
     // A stand-in control suite whose only job is to be OBSERVED RUNNING after the red rung.
     writeFileSync(path.join(dir, "tests", "stub.test.mjs"),
       'import { test } from "node:test";\ntest("stand-in control suite ran", () => {});\n');
+    const run = () => spawnSync("node", [path.join(dir, "scripts", "run-checks.mjs")], { encoding: "utf8", cwd: dir, env: cleanTestEnv() });
+    // THE CONTROL: within budget, every rung of this fixture is green.
+    writeFileSync(path.join(dir, "skills", "x", "SKILL.md"), "Word budget: 10\nshort\n");
+    const green = run();
+    assert.equal(green.status, 0, `the fixture must be green before the budget rung is broken:\n${green.stdout}\n${green.stderr}`);
+    assert.match(green.stdout, /check-temp-paths: OK/);
     // …and the budget rung FAILS: a skill 400 words past its declared budget.
     writeFileSync(path.join(dir, "skills", "x", "SKILL.md"), "Word budget: 10\n" + "word ".repeat(400) + "\n");
-    const r = spawnSync("node", [path.join(dir, "scripts", "run-checks.mjs")], { encoding: "utf8", cwd: dir, env: cleanTestEnv() });
+    const r = run();
     assert.notEqual(r.status, 0, "an over-budget file makes npm test RED");
+    assert.match(r.stderr, /npm test FAILED: check-skill-budgets \(exit 1\)$/m, "the budget rung ALONE reddened the run");
     assert.match(r.stdout, /OVER budget/, "…the budget rung reported it");
     // THE POINT: the control suite still ran. Its own output must be present despite the red rung.
     assert.match(r.stdout + r.stderr, /kit control suite/, "the control suite rung still ran");

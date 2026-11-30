@@ -80,15 +80,18 @@ function loadKitConfig(projectRoot) {
   let parsed;
   try { parsed = JSON.parse(readFileSync(file, "utf8")); } catch { return { ok: false }; }
   if (!isPlainObject(parsed)) return { ok: false };
-  const dirs = parsed.executedPathDirs === undefined ? [] : parsed.executedPathDirs;
-  if (!isSegmentArray(dirs)) return { ok: false };
-  // Read since v2.48.0, so validated: an unreadable root list cannot say which paths it covers.
+  // Read since v2.48.0, so validated: an unreadable root list cannot say which paths it covers. EACH
+  // field is judged on its own, and a VALID root list is returned even when a sibling is malformed:
+  // dropping it would read a gated write under a declared root as outside every checkout and SKIP it,
+  // while guard-cross-repo-writes, which reads only the roots, allows it.
   const roots = parsed.worktreeRoots === undefined ? [] : parsed.worktreeRoots;
-  if (!Array.isArray(roots) || !roots.every((r) => typeof r === "string" && r.length > 0 && path.isAbsolute(r))) return { ok: false };
+  const rootsOk = Array.isArray(roots) && roots.every((r) => typeof r === "string" && r.length > 0 && path.isAbsolute(r));
+  const dirs = parsed.executedPathDirs === undefined ? [] : parsed.executedPathDirs;
+  const dirsOk = isSegmentArray(dirs);
   // Any other key — including a legacy `laneRiskTokens` left by a pre-v1.5 adopt — is deliberately
   // NOT validated here: this hook no longer reads it, and a field a control does not use cannot make
   // that control fail open. Structural corruption (handled above) still fails closed.
-  return { ok: true, executedPathDirs: dirs, worktreeRoots: roots };
+  return { ok: rootsOk && dirsOk, executedPathDirs: dirsOk ? dirs : [], worktreeRoots: rootsOk ? roots : [] };
 }
 function buildExecutedPathRe(dirs) {
   return new RegExp("^(?:" + dirs.map(escapeRe).join("|") + ")/", "i");
@@ -307,7 +310,8 @@ function deny(projectRoot, rel, state, sessionId, envelopeNote = "", configRoot 
         permissionDecision: "deny",
         permissionDecisionReason: (state === "worktree-unverified"
           ? `guard-lane-authoring.mjs blocked ${rel}: declaration state is worktree-unverified. The path is under a declared worktreeRoots entry but is NOT inside a verified git worktree of this repository (${projectRoot}), so no declaration can authorize it and this code write is BLOCKED (fail-closed). ` +
-            `Remediate: create the lane with \`git worktree add\` from this repository (a moved one: \`git worktree repair\`), then declare in THAT worktree's ${DECLARATION}; if it belongs to ANOTHER repository, write it from a session whose project dir is that repository. ` +
+            `Cure: for SCRATCH files, use your session scratchpad directory, not a declared worktree root. For REPOSITORY work, use a real git worktree of this repository: create one with \`git worktree add\` (fix a moved one with \`git worktree repair\`), then declare in THAT worktree's ${DECLARATION}. ` +
+            `If the files belong to ANOTHER repository, write them from a session whose project dir is that repository. ` +
             `This deny is ledgered to ${path.join(projectRoot, LEDGER)}.`
           : `guard-lane-authoring.mjs blocked ${rel}: declaration state is unresolvable-path. Which file this write would land in, or which checkout owns it, could not be established (a symlink loop or an unreadable component), so it is BLOCKED (fail-closed). Fix the path; no declaration changes this.`) + envelopeNote,
       },
@@ -389,7 +393,7 @@ const ALLOW_STATES = ["in-thread:T0", "in-thread:T1", "in-thread:T2", "in-thread
 // say (outside every checkout it owns, or a path that is not gated).
 function judgeFor({ projectRoot, projectConfig, sessionId }) {
   const repo = repoContext(projectRoot);
-  const declaredRoots = projectConfig.ok ? projectConfig.worktreeRoots : [];
+  const declaredRoots = projectConfig.worktreeRoots ?? [];   // kept even when a sibling field is malformed
   const checkouts = new Map();
   // Each owning checkout's declaration and config are read once per call.
   const checkout = (root) => {

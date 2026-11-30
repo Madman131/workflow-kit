@@ -3,7 +3,10 @@
 // worktree-lane-guard and model-ids tests.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const flat = (p) => read(p).replace(/\s+/g, " ");
@@ -18,10 +21,50 @@ test("version is 2.48.0 everywhere", () => {
 
 test("the kit's own test runs through the wrapper, the suite is test:inner, and the scan is a rung of it", () => {
   const { scripts } = JSON.parse(read("package.json"));
-  assert.equal(scripts.test, "node scripts/kit-test-tmp.mjs -- npm run test:inner");
+  assert.equal(scripts.test, 'node scripts/kit-test-tmp.mjs -- node -e "process.exit(7)"; test $? -eq 7 || { echo "kit-test-tmp canary FAILED: the wrapper did not pass exit status 7 through" >&2; exit 1; }; node scripts/kit-test-tmp.mjs -- npm run test:inner --');
+  assert.ok(read("README.md").includes(`"test": ${JSON.stringify(scripts.test)},`), "the README adopter step carries the SAME line, canary included");
   assert.equal(scripts["test:inner"], "node scripts/run-checks.mjs");
   assert.equal(scripts["check:temp-paths"], "node scripts/check-temp-paths.mjs");
   assert.match(read("scripts/run-checks.mjs"), /\{ name: "check-temp-paths", argv: \["scripts\/check-temp-paths\.mjs"\] \},/);
+});
+
+// D-340: the suite runs INSIDE the wrapper, so a wrapper that stops passing failures through would
+// report its own tests' failures as green. The shell judges the canary, outside the wrapper. This runs
+// the kit's real `test` line through npm in a throwaway package, with the wrapper intact and broken.
+test("npm test FAILS when the wrapper's exit path breaks, and flags reach test:inner", () => {
+  const base = mkdtempSync(path.join(os.tmpdir(), "kit-canary-"));
+  try {
+    const wrapper = read("scripts/kit-test-tmp.mjs");
+    const passThrough = "process.exitCode = Number.isInteger(code) ? code : 1; return;";
+    assert.equal(wrapper.split(passThrough).length, 2, "the exit line this test breaks is still there");
+    const run = (label, source, innerExit) => {
+      const dir = path.join(base, label);
+      mkdirSync(path.join(dir, "scripts"), { recursive: true });
+      writeFileSync(path.join(dir, "scripts", "kit-test-tmp.mjs"), source);
+      writeFileSync(path.join(dir, "inner.mjs"), "console.log(`INNER ${JSON.stringify(process.argv.slice(2))}`); process.exit(Number(process.env.INNER_EXIT));\n");
+      writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "canary-fixture", version: "1.0.0", scripts: { test: JSON.parse(read("package.json")).scripts.test, "test:inner": "node inner.mjs" } }));
+      // npm's cache and logs stay inside the fixture.
+      return spawnSync("npm", ["test", "--", "--flag-through"], { cwd: dir, encoding: "utf8", env: { ...process.env, INNER_EXIT: String(innerExit), npm_config_cache: path.join(dir, ".npm"), npm_config_update_notifier: "false" } });
+    };
+    const green = run("intact-green", wrapper, 0);
+    assert.equal(green.status, 0, green.stderr);
+    assert.match(green.stdout, /INNER \["--flag-through"\]/, "npm test -- <flags> reaches test:inner");
+    const red = run("intact-red", wrapper, 5);
+    assert.equal(red.status, 5, "a red suite stays red, with its own status");
+    assert.doesNotMatch(red.stderr, /canary FAILED/);
+    for (const [label, broken] of [["exits-zero", wrapper.replace(passThrough, "process.exitCode = 0; return;")], ["does-nothing", "\n"], ["crashes", "throw new Error('broken wrapper');\n"]]) {
+      const r = run(label, broken, 5);
+      assert.notEqual(r.status, 0, `${label}: a broken wrapper must not read as green`);
+      assert.match(r.stderr, /kit-test-tmp canary FAILED: the wrapper did not pass exit status 7 through/, label);
+      assert.doesNotMatch(r.stdout, /INNER/, `${label}: the suite is not run on a wrapper that cannot report it`);
+    }
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+test("both GATES port recipes name the model file the runners read", () => {
+  const g = flat("core/GATES.md");
+  assert.match(g, /\(to port: copy it, `scripts\/codex-gate-guard\/claude` and `scripts\/kit-models\.json`, which it reads its default model from\)/);
+  assert.match(g, /Copy `scripts\/cold-review-gemini\.sh`, `scripts\/gemini-gate-supervisor\.mjs`, `scripts\/gemini-gate-slices\.mjs`, `scripts\/kit-models\.json` \(the runner reads its model from it\), and this file together\./);
 });
 
 test("the kit's own shell scripts give mktemp a TMPDIR template", () => {
@@ -45,7 +88,18 @@ test("the release note says what changed, what did not, the residuals and the ad
   assert.match(n, /\*\*Residuals, temp files\.\*\*/);
   assert.match(n, /\*\*Residuals, guards\.\*\*/);
   assert.match(n, /moved without `git worktree repair`/);
-  assert.match(n, /RENAME `test` to `test:inner` and set `"test": "node scripts\/kit-test-tmp\.mjs -- npm run test:inner"`, so an `&&` chain stays whole/);
+  assert.match(n, /RENAME `test` to `test:inner`, so an `&&` chain stays whole inside the wrapper/);
+  assert.match(n, /the trailing `--` passes `npm test -- <flags>` through to `test:inner`/);
+  assert.match(n, /\*\*Move any `pretest` and `posttest` inside the wrapped chain:\*\* npm would run them outside it\./);
+  assert.match(n, /chain them in the same order, so a failure still stops the run/);
+  // R1 accuracy: the scanner header lists several narrowings; the legacy in-project worktree changes owner.
+  assert.match(n, /Its header states every rule and each narrowing\./);
+  assert.doesNotMatch(n, /the one narrowing/);
+  assert.match(n, /\*\*A worktree INSIDE the project \(for example `\.claude\/worktrees\/x`\) is now judged by ITS OWN declaration;\*\* v2\.47\.0 let the project's declaration authorize it/);
+  assert.match(n, /never sends SIGKILL to the child/);
+  assert.match(n, /a directory with no recorded child pid is never swept/);
+  assert.match(n, /\*\*`guard-brief-rung` places its targets with the same resolver\.\*\*/);
+  assert.match(n, /`hooks\/guard-gate-ladder\.mjs` and `hooks\/guard-brief-rung\.mjs` into/);
   assert.match(n, /fix each hit, or exempt it with a reason/);
   assert.match(n, /Never `init --force` over local seat files/);
   assert.match(n, /`\.claude\/hooks\/` and `\.codex\/hooks\/` together/);

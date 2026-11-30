@@ -843,7 +843,11 @@ with the gate runners, which read it. `init` never rewrites your `test` script: 
   honours `TMPDIR` in more forms, so on Linux a reported form can be harmless there and still wrong on a macOS host. Linux was not
   exercised. The wrapper's stale sweep needs a numeric user id and does nothing without one.
 - **Worktree ownership** (`hooks/payload-targets.mjs`) reads `.git` entries directly and compares device and inode: no `git` subprocess.
-  It follows relative `gitdir` pointers.
+  It follows relative `gitdir` pointers. `guard-lane-authoring`, `guard-gate-ladder` and `guard-brief-rung` all use it; the sweep-owed
+  and mutation-owed sensors still judge targets against the project dir alone. The repair-controller half of `guard-brief-rung` keeps
+  its own `git` calls.
+- **The `test` wiring** needs a POSIX shell (npm's default on macOS and Linux): the canary reads `$?`. A Windows `cmd` shell was not
+  exercised and would need its own form.
 - **Model ids** are this kit's measurements from one host and two CLI versions (`kit-models.json` `probes`). Probe them on yours.
 
 ## External tool dependencies (only if you use the shipped runners)

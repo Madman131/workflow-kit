@@ -16,6 +16,14 @@
 // declaration is ledgered for the Owner's spot-check. That is the `exempt` route's shape, and it
 // carries the same honesty: a wrong classification is VISIBLE in the ledger, not proven false here.
 //
+// WHICH CHECKOUT (v2.48.0): each write target is placed by the SAME resolver the lane guard uses
+// (payload-targets.mjs resolveOwner). A brief written into a `git worktree` of this repository, from
+// any project dir, is judged against THAT worktree's sidecar, task-lane and ledger, and its repair
+// source writes are admission-checked there. A brief under a declared `worktreeRoots` entry that is
+// not such a worktree still OWES the rung: it is judged against the project's sidecar and ledger,
+// with `target` the absolute path. Before this, both read as "outside the repo" and owed nothing.
+// A nonce is spent per checkout ledger: a sidecar copied into two worktrees is one ritual per ledger.
+//
 // HONEST LIMITS — these are the control's, disclosed as part of it, and they do not soften with use:
 //   · It proves a session- and dispatch-bound RECORD of checks EXISTS — not that the commands were
 //     ever run, and not that they were the right ones. Nothing here executes a receipt or compares
@@ -51,7 +59,9 @@ import { fileURLToPath } from "node:url";
 // The SHARED write-target grammar. A consumer IMPORTS patch structure, it never PARSES it — the
 // design invariant that closed a two-round recurrence in v2.2.0, and the reason this hook binds the
 // Codex lane's multi-target `apply_patch` envelopes without knowing what a patch looks like.
-import { extractTargets, resolvePatchBase, resolveProjectRoot, toRepoRelative } from "./payload-targets.mjs";
+import {
+  extractTargets, physicalPath, repoContext, resolveOwner, resolvePatchBase, resolveProjectRoot, toRepoRelative,
+} from "./payload-targets.mjs";
 import {
   deriveAggregateRepairState, deriveRepairState, loadRepairEventsForProject, repairLedgerPath,
   validateRepairDispatch, verifyRepairWorkerWrite,
@@ -146,15 +156,23 @@ export function loadBriefConfig(projectRoot, { readConfig } = {}) {
   let parsed;
   try { parsed = JSON.parse(raw); } catch { return { ok: false }; }
   if (!isPlainObject(parsed)) return { ok: false };
+  // `worktreeRoots` (read since v2.48.0) is judged FIRST, and a valid list is returned even when a
+  // sibling is malformed: without it a brief under a declared root would read as outside and be skipped.
+  // It is present in the result only when the config sets it.
+  const roots = parsed.worktreeRoots;
+  if (roots !== undefined && !(Array.isArray(roots) && roots.every((r) => typeof r === "string" && r.length > 0 && path.isAbsolute(r)))) {
+    return { ok: false, key: "worktreeRoots" };
+  }
+  const kept = roots === undefined ? {} : { worktreeRoots: roots };
   const dirs = parsed.briefPathDirs === undefined ? [] : parsed.briefPathDirs;
-  if (!isSegmentArray(dirs)) return { ok: false, key: "briefPathDirs" };
+  if (!isSegmentArray(dirs)) return { ok: false, key: "briefPathDirs", ...kept };
   // `repairController` (v2.43.0): the repair-round controller is OPT-IN. Absent ⇒ false; anything but a
   // boolean is malformed and fails CLOSED like `briefPathDirs`, i.e. the controller stays ON.
   const rc = parsed.repairController === undefined ? false : parsed.repairController;
-  if (typeof rc !== "boolean") return { ok: false, key: "repairController" };
+  if (typeof rc !== "boolean") return { ok: false, key: "repairController", ...kept };
   // `repairControllerSet` separates an absent key from an explicit false: only an ABSENT key lets an existing
   // repair ledger keep the controller on (see `ledgerKeepsControllerOn`).
-  const out = { ok: true, briefPathDirs: dirs, repairController: rc, repairControllerSet: parsed.repairController !== undefined };
+  const out = { ok: true, briefPathDirs: dirs, repairController: rc, repairControllerSet: parsed.repairController !== undefined, ...kept };
   // `pairedPm*` keys (retired in v2.37.0) may still sit in an older adopter's config: ignored, never fatal.
   return out;
 }
@@ -218,18 +236,74 @@ export function isSendTool(toolName) {
  * therefore evaluate EVERY target (see `main`), never the first that happens to match.
  */
 export function briefTargets(input, { root, patchBase, briefPathDirs, toRepoRelative: toRel }) {
-  const extraction = extractTargets(input);
-  // A write-shaped payload whose targets cannot be read is NOT this hook's fail-closed to own: the
-  // two write GUARDS already deny that shape with the authority and the remediation for it. Denying
-  // here too would duplicate their job and give the author two different stories for one payload.
-  if (!extraction.ok || extraction.shape === "none") return [];
-  const out = [];
-  for (const t of extraction.targets) {
+  const inProject = (t) => {
     const rel = toRel(t, root, patchBase);
-    if (rel === null) continue;             // outside the repo — guard-cross-repo-writes owns that
-    if (isBriefPath(rel, briefPathDirs)) out.push(rel);
+    return rel === null ? null : { kind: "project", at: root, rel };
+  };
+  return [...new Set(placedTargets(input, inProject).filter((p) => isBriefAt(p, briefPathDirs)).map((p) => p.rel))];
+}
+
+// Every write target of this payload that `locate` places. A write-shaped payload whose targets
+// cannot be read is NOT this hook's fail-closed to own: the two write GUARDS already deny that shape
+// with the authority and the remediation for it. Denying here too would duplicate their job and give
+// the author two different stories for one payload.
+function placedTargets(input, locate) {
+  const extraction = extractTargets(input);
+  if (!extraction.ok || extraction.shape === "none") return [];
+  return extraction.targets.map(locate).filter(Boolean);   // unplaced = outside — guard-cross-repo-writes owns that
+}
+
+// The directories above a path that is classified from a declared root rather than a checkout.
+const underInstructionDir = (within) => within.split("/").slice(0, -1).some((part) => INSTRUCTION_ROOT_RE.test(`${part}/`));
+
+// Under a declared root with no verified checkout there is no repo-relative path to anchor on, so a
+// brief directory or a brief name at ANY depth below the root counts.
+function isBriefAt(place, briefPathDirs) {
+  if (place.kind !== "unverified") return isBriefPath(place.rel, briefPathDirs);
+  if (underInstructionDir(place.within)) return false;
+  const parts = place.within.split("/");
+  return parts.some((_, i) => isBriefPath(parts.slice(i).join("/"), briefPathDirs));
+}
+
+// With an unreadable config nothing can say a markdown write is NOT a brief.
+function mayBeBrief(place) {
+  if (!/\.md$/i.test(place.rel)) return false;
+  return place.kind === "unverified" ? !underInstructionDir(place.within) : !INSTRUCTION_ROOT_RE.test(place.rel);
+}
+
+// Places one target: the checkout that owns it (`at`) and its path there, or null when it is
+// outside everything this repository owns. Inside the project the relative path is computed exactly
+// as before v2.48.0.
+function ownerLocator({ root, patchBase, declaredRoots }) {
+  const repo = repoContext(root);
+  const posix = (rel) => rel.split(path.sep).join("/");
+  return (target) => {
+    const projectRel = toRepoRelative(target, root, patchBase);
+    try {
+      const text = String(target);
+      const landing = physicalPath(path.isAbsolute(text) ? text : `${patchBase}${path.sep}${text}`);
+      const owner = landing.ok ? resolveOwner(repo, landing.path, declaredRoots) : null;
+      if (owner?.kind === "worktree") return { kind: "worktree", at: owner.root, rel: posix(owner.rel) };
+      if (owner?.kind === "unverified") return { kind: "unverified", at: root, rel: landing.path, within: posix(owner.rel) };
+    } catch {
+      // A crashed PreToolUse hook does not block: an unplaceable target is judged, never skipped.
+      return { kind: "unverified", at: root, rel: String(target), within: posix(String(target)) };
+    }
+    return projectRel === null ? null : { kind: "project", at: root, rel: projectRel };
+  };
+}
+
+// What a deny adds so the author fixes the right checkout's files.
+function placeNote(place, root) {
+  if (place?.kind === "worktree") {
+    return ` The target is in the worktree ${place.at} of this repository, so THAT worktree's files apply, not ${root}'s: ` +
+      `${path.join(place.at, SIDECAR)}, ${path.join(place.at, TASK_LANE)} and ${path.join(place.at, LEDGER)}.`;
   }
-  return [...new Set(out)];
+  if (place?.kind === "unverified") {
+    return ` The target is under a declared worktreeRoots entry but not in a verified worktree of this repository, so it is ` +
+      `judged against the project's ${path.join(root, SIDECAR)} and ledger, with \`target\` the absolute path ${place.rel}.`;
+  }
+  return "";
 }
 
 // ------------------------------------------------------------------ the sidecar
@@ -552,6 +626,20 @@ export function main({ stdin = process.stdin, cwd = process.cwd(), emit = emitDe
     const root = resolveProjectRoot(input) || cwd;
     const patchBase = resolvePatchBase(input, root);
     const config = loadBriefConfig(root);
+    const locate = ownerLocator({ root, patchBase, declaredRoots: config.worktreeRoots ?? [] });
+
+    // The config that governs a checkout: the project's alone for its own files; for a worktree, the
+    // brief directories of BOTH, and either one malformed fails closed.
+    const configs = new Map([[root, config]]);
+    const configAt = (at) => {
+      if (!configs.has(at)) {
+        const own = loadBriefConfig(at);
+        configs.set(at, !config.ok ? config
+          : !own.ok ? { ...own, configRoot: at }
+            : { ...own, briefPathDirs: config.briefPathDirs.concat(own.briefPathDirs) });
+      }
+      return configs.get(at);
+    };
 
     const dispatches = [];
     const sourceTargets = [];
@@ -565,67 +653,75 @@ export function main({ stdin = process.stdin, cwd = process.cwd(), emit = emitDe
       // `<unreadable-destination>` can never equal a sidecar's target, so it denies, which is the
       // correct direction for a dispatch this guard cannot identify.
       dispatches.push({ kind: "send", target: typeof dest === "string" && dest ? dest : "<unreadable-destination>" });
-    } else if (config.ok) {
-      const briefs = new Set(briefTargets(input, { root, patchBase, briefPathDirs: config.briefPathDirs, toRepoRelative }));
-      for (const rel of briefs) {
-        dispatches.push({ kind: "brief", target: rel });
-      }
-      const extracted = extractTargets(input);
-      if (extracted.ok && extracted.shape !== "none") {
-        for (const target of extracted.targets) {
-          const rel = toRepoRelative(target, root, patchBase);
-          if (rel !== null && !briefs.has(rel) && !WRITE_BOOTSTRAP.has(rel)) sourceTargets.push(rel);
-        }
-      }
     } else {
-      // A corrupt config cannot say a write is OUT of scope — and evaluating it against the DEFAULTS
-      // is not fail-closed, it only looks like it. An adopter who configured `dispatches/` loses
-      // enforcement on exactly their brief directory at exactly the moment their config broke: the
-      // corrupt-config branch fails OPEN for the only adopters it exists to protect. So when the
-      // brief-path question is unanswerable, every markdown write outside the shipped instruction
-      // roots is treated as POSSIBLY a brief and denied. Loud and over-broad is the correct
-      // direction here, and the remediation names the one file to fix.
-      const maybeBriefs = extractTargets(input);
-      if (maybeBriefs.ok && maybeBriefs.shape !== "none") {
-        for (const t of maybeBriefs.targets) {
-          const rel = toRepoRelative(t, root, patchBase);
-          if (rel === null) continue;
-          if (!INSTRUCTION_ROOT_RE.test(rel) && /\.md$/i.test(rel)) {
-            emit(denyReason("kit-config-malformed", { dispatch: { kind: "brief", target: rel }, config }));
+      const seen = new Set();
+      for (const place of placedTargets(input, locate)) {
+        const governing = configAt(place.at);
+        // A verified checkout's own bootstraps are never source writes; an unverified directory has
+        // no checkout whose repair receipt could authorize one (the lane guard blocks its code).
+        const isSource = place.kind !== "unverified" && !WRITE_BOOTSTRAP.has(place.rel);
+        if (!governing.ok) {
+          // A corrupt config cannot say a write is OUT of scope — and evaluating it against the
+          // DEFAULTS is not fail-closed, it only looks like it. An adopter who configured
+          // `dispatches/` loses enforcement on exactly their brief directory at exactly the moment
+          // their config broke. So when the brief-path question is unanswerable, every markdown
+          // write outside the shipped instruction roots is treated as POSSIBLY a brief and denied.
+          // Loud and over-broad is the correct direction here, and the remediation names the file.
+          if (mayBeBrief(place)) {
+            emit(denyReason("kit-config-malformed", { dispatch: { kind: "brief", target: place.rel }, config: governing }) +
+              (place.kind === "project" ? "" : ` The malformed file is ${path.join(governing.configRoot ?? root, KIT_CONFIG)}.`));
             return exit(0);
           }
-          if (!WRITE_BOOTSTRAP.has(rel)) sourceTargets.push(rel);
+          if (isSource) sourceTargets.push(place);
+        } else if (isBriefAt(place, governing.briefPathDirs)) {
+          // One rung per brief PER CHECKOUT.
+          const key = `${place.at}\n${place.rel}`;
+          if (!seen.has(key)) { seen.add(key); dispatches.push({ kind: "brief", target: place.rel, place }); }
+        } else if (isSource) {
+          sourceTargets.push(place);
         }
       }
     }
 
-    let sidecar, ageMin;
-    try {
-      const ls = lstatSync(path.join(root, SIDECAR));
-      if (ls.isSymbolicLink() || !ls.isFile()) sidecar = null;
-      else {
-        const st = statSync(path.join(root, SIDECAR));
-        ageMin = (Date.now() - st.mtimeMs) / 60_000;
-        try { sidecar = JSON.parse(readFileSync(path.join(root, SIDECAR), "utf8")); } catch { sidecar = null; }
-      }
-    } catch (e) {
-      // ENOENT is a true "the rung has not run". Any other IO error means the sidecar EXISTS and
-      // cannot be read, which must not read as absent — but both directions deny here anyway, so
-      // the distinction serves the MESSAGE, which is what the author acts on.
-      sidecar = e && e.code === "ENOENT" ? undefined : null;
-    }
-
-    const taskId = loadTaskId(root);
     // Controller OFF (default; the config parsed, `repairController` is not true, and an ABSENT key has no repair
     // ledger to preserve): no ledger is read,
     // the controller has an empty history, and no source write is admission-checked. A malformed config
     // (`config.ok` false) never reaches this branch, so it keeps the controller ON. Every other check
-    // below is unchanged.
-    const controllerOff = config.ok && !config.repairController &&
-      (config.repairControllerSet || !ledgerKeepsControllerOn(root));
-    const controller = controllerOff
-      ? { ok: true, events: [], aggregate_events: [], observed_overrides: [] }
-      : loadRepairEventsForProject(root);
+    // below is unchanged. For a worktree it is off only when the project AND that worktree both say so.
+    const offUnder = (c, at) => c.ok && !c.repairController &&
+      (c.repairControllerSet || !ledgerKeepsControllerOn(at));
+    // Everything a verdict reads belongs to ONE checkout, and is read once per call.
+    const checkouts = new Map();
+    const checkoutAt = (at) => {
+      if (checkouts.has(at)) return checkouts.get(at);
+      let sidecar, ageMin;
+      try {
+        const ls = lstatSync(path.join(at, SIDECAR));
+        if (ls.isSymbolicLink() || !ls.isFile()) sidecar = null;
+        else {
+          const st = statSync(path.join(at, SIDECAR));
+          ageMin = (Date.now() - st.mtimeMs) / 60_000;
+          try { sidecar = JSON.parse(readFileSync(path.join(at, SIDECAR), "utf8")); } catch { sidecar = null; }
+        }
+      } catch (e) {
+        // ENOENT is a true "the rung has not run". Any other IO error means the sidecar EXISTS and
+        // cannot be read, which must not read as absent — but both directions deny here anyway, so
+        // the distinction serves the MESSAGE, which is what the author acts on.
+        sidecar = e && e.code === "ENOENT" ? undefined : null;
+      }
+      const controllerOff = offUnder(config, at) && (at === root || offUnder(loadBriefConfig(at), at));
+      const controller = controllerOff
+        ? { ok: true, events: [], aggregate_events: [], observed_overrides: [] }
+        : loadRepairEventsForProject(at);
+      // Announced on EVERY deny surface below, not one: a control reading an override-selected
+      // subject must say so wherever it refuses, or the operator debugs the wrong tree.
+      const overrides = controller.observed_overrides?.length
+        ? ` Git location overrides observed in this environment: ${controller.observed_overrides.join(", ")} — the control reads the subject THEY select, which may not be the tree you meant.`
+        : "";
+      const checkout = { sidecar, ageMin, taskId: loadTaskId(at), controllerOff, controller, overrides };
+      checkouts.set(at, checkout);
+      return checkout;
+    };
 
     // A repair receipt becomes worker authority only after explicit `--verify` records this exact
     // session. The already-registered write hook then rechecks the current candidate, persisted
@@ -633,18 +729,16 @@ export function main({ stdin = process.stdin, cwd = process.cwd(), emit = emitDe
     // writes are the two bootstraps: requiring an admission to create its own identity or input
     // would be a circular control. Shell writes remain outside this tool-bound tripwire, disclosed
     // in the header rather than hidden behind a universal claim.
-    // Announced on EVERY deny surface below, not one: a control reading an override-selected
-    // subject must say so wherever it refuses, or the operator debugs the wrong tree.
-    const overrides = controller.observed_overrides?.length
-      ? ` Git location overrides observed in this environment: ${controller.observed_overrides.join(", ")} — the control reads the subject THEY select, which may not be the tree you meant.`
-      : "";
     // ONE emission per run. The harness reads stdout as a single JSON object, so a notice followed
     // by a deny must fold into the deny's reason — two objects on one stream is a parse failure
     // wearing a disclosure's name. A pending notice flushes alone only when nothing denies.
     let pendingNotice = null;
     const say = (reason) => emit(pendingNotice ? `${pendingNotice}\n\n${reason}` : reason);
     const finish = () => { if (pendingNotice) notice(pendingNotice); return exit(0); };
-    if (sourceTargets.length && !controllerOff) {
+    const blind = [];
+    for (const place of sourceTargets) {
+      const { controllerOff, controller, taskId, overrides } = checkoutAt(place.at);
+      if (controllerOff) continue;
       // THE ONE SANCTIONED RELIEF, and it is stated out loud rather than taken quietly. A tree in
       // which the control's own walk finds no `.git` above it and no Git location override has no
       // subject THE CONTROL CAN SEE, so denying every write there would be a pure false positive.
@@ -655,26 +749,27 @@ export function main({ stdin = process.stdin, cwd = process.cwd(), emit = emitDe
       // reads its verdict as "blind" instead of "violated". Anything else — a ledger that exists
       // and cannot be read, git off the PATH inside a real repo — still denies.
       if (controller.state === "repair-ledger-no-subject") {
-        pendingNotice = (`the repair-round control is BLIND here: it found no Git repository at or above ` +
-          `${root} and no Git location override, so it can SEE no repair ledger to enforce — ` +
-          `blindness is a property of what this control can see, never of what can exist, and a ` +
-          `subject it cannot see is not proven absent. ${sourceTargets.length} source write(s) in ` +
-          `this call are UNCHECKED BY IT — they proceed only if nothing else denies. If you ` +
-          `expected this tree to be governed, the hook is running somewhere you did not intend.`);
+        blind.push(place);
       } else if (!controller.ok) {
-        say(denyReason(controller.state, { dispatch: { kind: "source", target: sourceTargets[0] } }) + overrides);
+        say(denyReason(controller.state, { dispatch: { kind: "source", target: place.rel } }) + placeNote(place, root) + overrides);
         return exit(0);
       } else {
-        for (const target of sourceTargets) {
-          const admitted = verifyRepairWorkerWrite({
-            task_id: taskId, session_id: input?.session_id, target,
-          }, { projectRoot: root });
-          if (!admitted.ok) {
-            say(denyReason(admitted.state, { dispatch: { kind: "source", target } }) + overrides);
-            return exit(0);
-          }
+        const admitted = verifyRepairWorkerWrite({
+          task_id: taskId, session_id: input?.session_id, target: place.rel,
+        }, { projectRoot: place.at });
+        if (!admitted.ok) {
+          say(denyReason(admitted.state, { dispatch: { kind: "source", target: place.rel } }) + placeNote(place, root) + overrides);
+          return exit(0);
         }
       }
+    }
+    if (blind.length) {
+      pendingNotice = (`the repair-round control is BLIND here: it found no Git repository at or above ` +
+        `${blind[0].at} and no Git location override, so it can SEE no repair ledger to enforce — ` +
+        `blindness is a property of what this control can see, never of what can exist, and a ` +
+        `subject it cannot see is not proven absent. ${blind.length} source write(s) in ` +
+        `this call are UNCHECKED BY IT — they proceed only if nothing else denies. If you ` +
+        `expected this tree to be governed, the hook is running somewhere you did not intend.`);
     }
 
     if (!dispatches.length) return finish();  // no brief/send dispatch owes the verification rung
@@ -685,18 +780,24 @@ export function main({ stdin = process.stdin, cwd = process.cwd(), emit = emitDe
     // In a tree where the control can SEE no subject, a BUILD brief is ordinary work — evaluate
     // against an empty history rather than denying on a ledger that cannot exist in view. Repair
     // declarations still refuse (they bind ledger events that are absent).
-    const noSubject = controller.state === "repair-ledger-no-subject";
-    const verdicts = dispatches.map((d) => ({ d, v: sidecarState(sidecar, {
-      ageMin: ageMin ?? 0, sessionId: input?.session_id, dispatch: d,
-      events: controller.ok ? controller.events : (noSubject ? [] : null),
-      aggregateEvents: controller.ok ? controller.aggregate_events : (noSubject ? [] : null), taskId,
-    }) }));
+    const verdicts = dispatches.map((d) => {
+      const at = d.place?.at ?? root;
+      const checkout = checkoutAt(at);
+      const { controller } = checkout;
+      const noSubject = controller.state === "repair-ledger-no-subject";
+      return { d, at, checkout, v: sidecarState(checkout.sidecar, {
+        ageMin: checkout.ageMin ?? 0, sessionId: input?.session_id, dispatch: d,
+        events: controller.ok ? controller.events : (noSubject ? [] : null),
+        aggregateEvents: controller.ok ? controller.aggregate_events : (noSubject ? [] : null), taskId: checkout.taskId,
+      }) };
+    });
     const blocked = verdicts.find(({ v }) => !ALLOW_STATES.has(v.state));
     if (blocked) {
+      const { sidecar, controllerOff, overrides } = blocked.checkout;
       say(denyReason(blocked.v.state, {
         dispatch: blocked.d,
         detail: blocked.v.named ?? (blocked.v.ageMin !== undefined ? Math.abs(Math.round(blocked.v.ageMin)) : undefined),
-      }) + overrides + (controllerOff && sidecar?.dispatch_kind === "repair"
+      }) + placeNote(blocked.d.place, root) + overrides + (controllerOff && sidecar?.dispatch_kind === "repair"
         ? ` The repair-round controller is OFF in this repo: \`repairController\` is not true in ${KIT_CONFIG}, so a repair declaration has no ledger to bind. Set it to true to opt in, or send a plain build brief.`
         : ""));
       return exit(0);
@@ -712,25 +813,27 @@ export function main({ stdin = process.stdin, cwd = process.cwd(), emit = emitDe
     // There is no critical section to serialise, so there is nothing to leave behind.
     const attempt = `${process.pid}-${createHash("sha256").update(`${process.pid}:${Date.now()}:${Math.random()}`).digest("hex").slice(0, 12)}`;
 
-    for (const { d, v } of verdicts) {
+    for (const { d, v, at, checkout } of verdicts) {
+      const { sidecar } = checkout;
+      const ledgerError = () => { say(denyReason("ledger-error", { dispatch: d }) + placeNote(d.place, root)); return exit(0); };
       // A STATUS-DECLARED send consumes nothing — it presented no receipts, so it claims no nonce and
       // needs no adjudication. One row, and it is the legible declaration the Owner counts.
       if (v.state === "status-declared") {
-        if (!writeLedger(root, { decision: "allow", state: v.state, kind: d.kind, target: d.target,
+        if (!writeLedger(at, { decision: "allow", state: v.state, kind: d.kind, target: d.target,
           sessionId: input?.session_id ?? "", cls: "status" })) {
-          say(denyReason("ledger-error", { dispatch: d })); return exit(0);
+          return ledgerError();
         }
         continue;
       }
 
-      if (!writeLedger(root, { decision: "attempt", state: v.state, kind: d.kind, target: d.target,
+      if (!writeLedger(at, { decision: "attempt", state: v.state, kind: d.kind, target: d.target,
         sessionId: input?.session_id ?? "", checks: v.checks, cls: "load-bearing",
         nonce: sidecar.nonce, attempt, repair: v.repair })) {
-        say(denyReason("ledger-error", { dispatch: d })); return exit(0);
+        return ledgerError();
       }
 
       const rows = ledgerRows((() => {
-        try { return readFileSync(path.join(root, LEDGER), "utf8"); } catch { return undefined; }
+        try { return readFileSync(path.join(at, LEDGER), "utf8"); } catch { return undefined; }
       })());
       if (rows === null) { say(denyReason("adjudication-unreadable", { dispatch: d })); return exit(0); }
       const ruling = adjudicateFirst(rows, sidecar.nonce, attempt);
@@ -738,20 +841,20 @@ export function main({ stdin = process.stdin, cwd = process.cwd(), emit = emitDe
         // Our attempt row is already in the trail and stays there as the refusal's own record.
         // The row's state matches the EMITTED refusal — an unreadable adjudication must not be
         // logged as a spent rung (the trail lied about why on that path).
-        if (!writeLedger(root, { decision: "deny",
+        if (!writeLedger(at, { decision: "deny",
           state: ruling.reason === "no-attempt-row" ? "adjudication-unreadable" : "rung-already-spent", kind: d.kind,
           target: d.target, sessionId: input?.session_id ?? "", cls: "load-bearing",
           nonce: sidecar.nonce, attempt })) {
-          say(denyReason("ledger-error", { dispatch: d })); return exit(0);
+          return ledgerError();
         }
         say(denyReason(ruling.reason === "no-attempt-row" ? "adjudication-unreadable" : "rung-already-spent",
           { dispatch: d, detail: ruling.winner }));
         return exit(0);
       }
-      if (!writeLedger(root, { decision: "allow", state: v.state, kind: d.kind, target: d.target,
+      if (!writeLedger(at, { decision: "allow", state: v.state, kind: d.kind, target: d.target,
         sessionId: input?.session_id ?? "", checks: v.checks, cls: "load-bearing",
         nonce: sidecar.nonce, attempt, repair: v.repair })) {
-        say(denyReason("ledger-error", { dispatch: d })); return exit(0);
+        return ledgerError();
       }
     }
     return finish();

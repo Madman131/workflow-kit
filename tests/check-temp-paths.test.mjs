@@ -50,6 +50,21 @@ test("every TMPDIR-ignoring mktemp form is caught, in shell, in a command string
   }
 });
 
+test("a spawn whose arguments are not a literal list is judged as having none: reported", () => {
+  for (const line of [`execSync("${M}", { encoding: "utf8" })`, `execFileSync("${M}", { encoding: "utf8" })`, `spawnSync("${M}", { cwd })`,
+    `execSync('${M}', opts)`, `execFileSync('${M}', opts)`, `spawnSync("${M}", args)`, `spawn("${M}", options.args, { cwd: "/some/dir" })`,
+    `spawnSync("${M}", ...rest)`, `spawnSync("${M}", buildArgs("-p"))`, `spawnSync("${M}", (opts))`, `spawnSync("${M}",`,
+    `execFileSync("${M}", args, { env: { TMPDIR: "/a/b" } })`]) {
+    assert.deepEqual(rules(line), ["mktemp-ignores"], line);
+  }
+  // …and a LITERAL list with -p or a path template still passes, options after it included.
+  for (const line of [`spawnSync("${M}", ["-p", dir])`, `execFileSync("${M}", ["-d", "/some/where.XXXXXX"], { encoding: "utf8" })`,
+    `execFileSync('${M}', ['-p', dir], opts)`, `execFileSync("${M}", ["--tmpdir=x", "y.XXXXXX"], options)`, `subprocess.run(["${M}", "-p", base])`,
+    `subprocess.run(("${M}", "-d", "/a/b.XXXXXX"), check=True)`]) {
+    assert.deepEqual(rules(line), [], line);
+  }
+});
+
 test("TMPDIR-honouring forms, function calls and comments are not reported", () => {
   for (const line of [`${M} -p "$D"`, `${M} -d -p dir`, `${M} -p dir -t name`, `${M} -dp dir`, `${M} --tmpdir`, `${M} -d --tmpdir=dir x.XXXXXX`,
     `${M} "\${TMPDIR:-${T}}/x.XXXXXX"`, `d="$(${M} -d "\${TMPDIR:-${T}}/x.XXXXXX")" || exit 1`, `${M} -d "$D/x.XXXXXX"`, `${M} rel.XXXXXX`,

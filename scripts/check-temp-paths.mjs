@@ -22,11 +22,17 @@
 //                   template, or -t without -p. Accepted: -p, --tmpdir, or a template operand
 //                   (write it with its directory: "${TMPDIR:-…}/name.XXXXXX"). A relative
 //                   template goes to the working directory, so it is not reported.
+//                   A spawn call that names it in quotes is judged on a LITERAL argument list
+//                   (("name", ["-d", x]) or ["name", "-d"]). When what follows the quoted name is
+//                   anything else (an options object, a variable such as args or opts, a spread, a
+//                   call, a list opened on a later line) it is judged as having NO arguments and is
+//                   reported.
 //
 // NARROWING, ALL OF IT: a line whose first non-blank characters are //, #, * or /* is a comment and
 // is skipped (this also skips a shell case arm that begins with *). Trailing comments are read. The
-// word in a Python import list (from tempfile import …) is not an invocation. A shell variable or a
-// non-literal argv element counts as a template operand, so a template held in a variable is not judged.
+// word in a Python import list (from tempfile import …) is not an invocation. A shell variable used
+// as an operand, or a non-literal element INSIDE a literal argument list, counts as a template
+// operand, so a template held in a variable is not judged.
 //
 // LIMITS — this is a static, line-by-line scan, a tripwire and not proof: a child spawned with an
 // environment built from scratch drops TMPDIR (node then uses the shared temp directory); a path
@@ -119,12 +125,20 @@ export function ignoresTmpdir(args) {
   return prefixFlag || !template;
 }
 
-// The argument list of a spawn call written as ("name", ["-d", x]). A non-literal element is kept as
-// an operand, like a shell variable: it may be a path template, so it is not reported by itself.
+// The arguments of a spawn call, given the text after the quoted command name. null when no comma
+// follows (not an argv spelling). Arguments are read ONLY from a literal list — ("name", ["-d", x]) —
+// or from the string elements after the name where the name is itself an element — ["name", "-d"].
+// Anything else after the comma (an options object, a variable such as args or opts, a spread, a
+// call) is no argument list this scan can read, so the call is judged as having NONE. Inside a
+// literal list, a non-literal element is an operand, like a shell variable: it may be a template.
 function argvAfter(text) {
-  const array = /^\s*,\s*[[(]?([^\]()]*)/.exec(text);
-  if (!array) return null;
-  return [...array[1].matchAll(/"([^"]*)"|'([^']*)'|`([^`]*)`|([A-Za-z_$][\w$.]*)/g)]
+  const comma = /^\s*,\s*/.exec(text);
+  if (!comma) return null;
+  const rest = text.slice(comma[0].length);
+  const list = /^(?:\[|\((?=\s*["'`]))/.test(rest);
+  if (!list && !/^["'`]/.test(rest)) return [];
+  const elements = /^[^\]()]*/.exec(list ? rest.slice(1) : rest)[0];
+  return [...elements.matchAll(/"([^"]*)"|'([^']*)'|`([^`]*)`|([A-Za-z_$][\w$.]*)/g)]
     .map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]);
 }
 

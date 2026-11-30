@@ -124,7 +124,9 @@ test("under a declared root without being a worktree of this repo: gated paths a
     const target = path.join(R.root, "plain", "src", "a.mjs");
     const v = R.write(target);
     assert.equal(stateOf(v), "worktree-unverified", "even a declaration inside it counts for nothing");
-    assert.match(v.reason, /git worktree add/);
+    // D-341: the deny names the cure for both things a writer under a root can be doing.
+    assert.match(v.reason, /Cure: for SCRATCH files, use your session scratchpad directory, not a declared worktree root\./);
+    assert.match(v.reason, /For REPOSITORY work, use a real git worktree of this repository: create one with `git worktree add` \(fix a moved one with `git worktree repair`\), then declare in THAT worktree's \.claude\/task-lane\.json\./);
     assert.match(v.reason, /ANOTHER repository/);
     assert.doesNotMatch(v.reason, /"mode":"in-thread"/, "no declaration route is offered, because none would work");
     const row = ledger(R.clone).at(-1);
@@ -349,6 +351,33 @@ test("the deny families are the union of the project's and the owner's config; e
   } finally { R.cleanup(); }
 });
 
+test("a VALID worktreeRoots list survives a malformed sibling: BOTH write guards together still block a gated write under a root", () => {
+  const R = rig();
+  try {
+    declare(R.clone);
+    declare(R.lane);
+    const gated = path.join(R.root, "plain", "src", "a.mjs"), outside = path.join(R.away, "plain", "a.mjs");
+    for (const sibling of [{ executedPathDirs: ["a/b"] }, { executedPathDirs: "src" }, { executedPathDirs: [""] }]) {
+      config(R.clone, { worktreeRoots: [R.root], ...sibling });
+      const label = JSON.stringify(sibling);
+      // The cross-repo guard reads only the roots, which are fine, so it ALLOWS under a declared
+      // root. The lane guard is therefore the one that has to refuse, and did not before this repair.
+      assert.equal(R.crossRepo(gated).denied, false, `${label}: cross-repo reads a valid root list`);
+      const lane = R.write(gated);
+      assert.ok(lane.denied && lane.reason.includes(`${path.join(R.clone, ".claude", "kit.config.json")} is present but MALFORMED`), `${label}: ${lane.reason}`);
+      assert.equal(R.write(path.join(R.lane, "src", "a.mjs")).denied, true, `${label}: a declared lane fails closed too`);
+      assert.equal(R.write(path.join(R.lane, "docs", "x.md")).denied, false, "the statically safe subtrees stay writable");
+      // Outside every root the cross-repo guard still refuses.
+      if (!underScratch(outside)) assert.equal(R.crossRepo(outside).denied, true, label);
+    }
+    // A malformed worktreeRoots stays fail-closed in BOTH guards, whatever its sibling says.
+    config(R.clone, { worktreeRoots: ["relative/root"], executedPathDirs: ["ok"] });
+    assert.equal(R.crossRepo(gated).denied, true);
+    assert.equal(R.write(path.join(R.clone, "src", "a.mjs")).denied, true);
+    assert.equal(R.write(path.join(R.lane, "src", "a.mjs")).denied, true);
+  } finally { R.cleanup(); }
+});
+
 test("an ALLOW whose ledger cannot be written stays denied, in a worktree too", () => {
   const R = rig();
   try {
@@ -383,6 +412,140 @@ test("a session opened IN a worktree guards the canonical clone and sibling lane
     for (const owner of [R.clone, R.far]) assert.equal(run(path.join(owner, "src", "a.mjs")).denied, true, `${owner} needs its own declaration`);
     declare(R.clone);
     assert.equal(run(path.join(R.clone, "src", "a.mjs")).denied, false);
+  } finally { R.cleanup(); }
+});
+
+// ── guard-brief-rung (D-340): the same fail-open, closed with the same resolver ──────────────────
+const sidecar = (checkout, target, { nonce = `n-${Math.random()}`, taskId = "lane-task" } = {}) => put(path.join(checkout, ".claude", "brief-rung.json"),
+  JSON.stringify({ sessionId: SID, target, nonce, dispatch_kind: "build", task_id: taskId, checks: [{ command: "wc -w a.md", output: "12" }] }));
+const rungRows = (checkout) => ledger(checkout).filter((r) => r.control === "brief-rung");
+const brief = (R, target, extra = {}, opts) => R.guard("guard-brief-rung.mjs", { session_id: SID, tool_name: "Write", tool_input: { file_path: target }, ...extra }, opts);
+
+test("RUNG: from a canonical-clone session, a brief in a declared worktree is judged against THAT worktree's sidecar, task-lane and ledger", () => {
+  const R = rig();
+  try {
+    declare(R.clone);
+    for (const lane of [R.lane, R.far]) {
+      const target = path.join(lane, "briefs", "cs1.md");
+      const bare = brief(R, target);
+      assert.equal(bare.denied, true, `a brief in ${lane} owes the rung (it owed nothing before)`);
+      assert.match(bare.reason, /blocked the brief write briefs\/cs1\.md: no verification sidecar/);
+      for (const name of ["brief-rung.json", "task-lane.json", "lane-ledger.jsonl"]) {
+        assert.ok(bare.reason.includes(path.join(lane, ".claude", name)), `names the lane's ${name}`);
+      }
+      // The PROJECT's sidecar, valid for the same relative target, authorizes nothing in the lane.
+      sidecar(R.clone, "briefs/cs1.md");
+      assert.equal(brief(R, target).denied, true, "the clone's ritual is not the lane's");
+      // THAT worktree's task-lane names the task the sidecar must carry.
+      put(path.join(lane, ".claude", "task-lane.json"), JSON.stringify({ mode: "in-thread", sessionId: SID, taskId: "lane-only-task", tier: "T2" }));
+      sidecar(lane, "briefs/cs1.md");
+      assert.match(brief(R, target).reason, /does not match the current task-lane declaration/, "the clone's task id is not the lane's");
+      sidecar(lane, "briefs/cs1.md", { taskId: "lane-only-task", nonce: "once" });
+      const before = rungRows(R.clone).length;
+      assert.equal(brief(R, target).denied, false);
+      assert.deepEqual(rungRows(lane).map((r) => [r.decision, r.target]), [["attempt", "briefs/cs1.md"], ["allow", "briefs/cs1.md"]]);
+      assert.equal(rungRows(R.clone).length, before, "nothing of it lands in the clone's ledger");
+      assert.match(brief(R, target).reason, /ALREADY been spent/, "one ritual, one dispatch, in the lane's own trail");
+      rmSync(path.join(R.clone, ".claude", "brief-rung.json"));
+    }
+  } finally { R.cleanup(); }
+});
+
+test("RUNG: a nested in-project worktree, a relative Codex patch from a lane cwd, and two owners in one envelope are all judged", () => {
+  const R = rig();
+  try {
+    const nested = path.join(R.clone, ".claude", "worktrees", "nested");
+    git(R.clone, "worktree", "add", "-q", "-b", "nested", nested);
+    // Relative to the clone this path starts with .claude/, which the instruction-root rule skips;
+    // relative to the checkout that owns it, it is a brief.
+    assert.match(brief(R, path.join(nested, "briefs", "a.md")).reason, /blocked the brief write briefs\/a\.md/);
+    const codex = (payload) => R.guard("guard-brief-rung.mjs", { session_id: SID, ...payload }, { argv: ["--project-dir", R.clone], env: {} });
+    const relative = codex({ ...patch("*** Add File: briefs/b.md", "+x"), cwd: R.lane });
+    assert.equal(relative.denied, true);
+    assert.ok(relative.reason.includes(path.join(R.lane, ".claude", "brief-rung.json")));
+    // Each owner needs ITS OWN sidecar; one satisfied owner does not carry the other.
+    declare(R.lane); declare(R.far);
+    sidecar(R.lane, "briefs/b.md");
+    const both = patch(`*** Add File: ${path.join(R.lane, "briefs", "b.md")}`, "+x", `*** Add File: ${path.join(R.far, "briefs", "b.md")}`, "+x");
+    const half = codex({ ...both, cwd: R.clone });
+    assert.ok(half.denied && half.reason.includes(path.join(R.far, ".claude", "brief-rung.json")), half.reason);
+    assert.deepEqual(rungRows(R.lane), [], "a denied envelope spends nothing");
+    sidecar(R.far, "briefs/b.md");
+    assert.equal(codex({ ...both, cwd: R.clone }).denied, false);
+    assert.deepEqual([rungRows(R.lane).length, rungRows(R.far).length], [2, 2]);
+    // A lane's own bootstraps and its non-brief files owe nothing, as in the project.
+    for (const rel of [".claude/brief-rung.json", ".claude/task-lane.json", "docs/notes.md", "src/a.mjs", "skills/x/CHIP_BRIEF.md"]) {
+      assert.equal(brief(R, path.join(R.lane, rel)).denied, false, rel);
+    }
+  } finally { R.cleanup(); }
+});
+
+test("RUNG: under a declared root without a verified worktree a brief is still OWED, judged against the project with its absolute path", () => {
+  const R = rig();
+  try {
+    declare(R.clone);
+    const foreign = path.join(R.root, "foreign");
+    git(R.other, "worktree", "add", "-q", "-b", "foreign", foreign);
+    for (const target of [path.join(R.root, "plain", "briefs", "a.md"), path.join(R.root, "reviews", "chip-brief-x.md"),
+      path.join(R.root, "briefs", "a.md"), path.join(foreign, "briefs", "a.md")]) {
+      const bare = brief(R, target);
+      assert.equal(bare.denied, true, `not a skip: ${target}`);
+      assert.ok(bare.reason.includes(`with \`target\` the absolute path ${target}.`), bare.reason);
+      assert.ok(bare.reason.includes(path.join(R.clone, ".claude", "brief-rung.json")));
+      sidecar(R.clone, "briefs/a.md");
+      assert.equal(brief(R, target).denied, true, "a relative target does not name this file");
+      sidecar(R.clone, target);
+      assert.equal(brief(R, target).denied, false, target);
+      assert.equal(rungRows(R.clone).at(-1).target.slice(0, 40), target.slice(0, 40));
+      rmSync(path.join(R.clone, ".claude", "brief-rung.json"));
+    }
+    for (const target of [path.join(R.root, "reviews", "notes.md"), path.join(R.root, "lane-x", "skills", "o", "CHIP_BRIEF.md"), path.join(R.root, "briefs", "a.txt")]) {
+      assert.equal(brief(R, target).denied, false, `not a brief: ${target}`);
+    }
+    // Outside everything the repository owns stays the cross-repo guard's business, as before.
+    assert.equal(brief(R, path.join(R.away, "plain", "briefs", "a.md")).denied, false);
+  } finally { R.cleanup(); }
+});
+
+test("RUNG: configs. Both brief-directory lists apply in a lane, a valid root list survives a malformed sibling, and anything malformed fails closed", () => {
+  const R = rig();
+  try {
+    config(R.clone, { worktreeRoots: [R.root], briefPathDirs: ["fromclone"] });
+    config(R.lane, { briefPathDirs: ["fromlane"] });
+    for (const dir of ["fromclone", "fromlane"]) assert.equal(brief(R, path.join(R.lane, dir, "x.md")).denied, true, dir);
+    assert.equal(brief(R, path.join(R.clone, "fromlane", "x.md")).denied, false, "a lane's list does not reach back into the clone");
+    const inRoot = path.join(R.root, "plain", "x.md"), laneDoc = path.join(R.lane, "x.md");
+    for (const bad of [{ briefPathDirs: ["a/b"] }, { repairController: "yes" }]) {
+      config(R.clone, { worktreeRoots: [R.root], ...bad });
+      const v = brief(R, inRoot);
+      assert.ok(v.denied && /is present but MALFORMED/.test(v.reason), `${JSON.stringify(bad)}: ${v.reason}`);
+      assert.equal(brief(R, laneDoc).denied, true);
+    }
+    config(R.clone, { worktreeRoots: ["relative/root"] });
+    assert.match(brief(R, path.join(R.clone, "x.md")).reason, /`worktreeRoots` is invalid/);
+    config(R.clone, { worktreeRoots: [R.root] });
+    config(R.lane, "{");
+    const own = brief(R, laneDoc);
+    assert.ok(own.denied && own.reason.includes(`The malformed file is ${path.join(R.lane, ".claude", "kit.config.json")}.`), own.reason);
+    assert.equal(brief(R, path.join(R.clone, "x.md")).denied, false, "a lane's broken config does not reach the clone");
+  } finally { R.cleanup(); }
+});
+
+test("RUNG: with the repair controller on, a source write in a worktree is admission-checked against the shared ledger", () => {
+  const R = rig();
+  try {
+    config(R.clone, { worktreeRoots: [R.root], repairController: true });
+    const target = path.join(R.lane, "src", "a.mjs");
+    assert.equal(brief(R, target).denied, false, "no repair is live");
+    // An unreadable repair ledger in the Git common directory must deny the lane's source write too.
+    const ledgerFile = execFileSync(process.execPath, ["--input-type=module", "-e",
+      `const m = await import(${JSON.stringify(new URL("../hooks/repair-dispatch-state.mjs", import.meta.url).href)}); process.stdout.write(m.repairLedgerPath(${JSON.stringify(R.lane)}));`], { encoding: "utf8" });
+    put(ledgerFile, "not json\n");
+    const v = brief(R, target);
+    assert.equal(v.denied, true, "before v2.48.0 this write was outside the project and unchecked");
+    assert.match(v.reason, /blocked the repair source write src\/a\.mjs/);
+    assert.ok(v.reason.includes(`The target is in the worktree ${R.lane}`));
+    assert.equal(brief(R, path.join(R.root, "plain", "a.mjs")).denied, false, "an unverified directory has no checkout a receipt could authorize; the lane guard blocks its code");
   } finally { R.cleanup(); }
 });
 

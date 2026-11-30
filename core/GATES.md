@@ -419,7 +419,8 @@ codex exec -s read-only -m <model> -c model_reasoning_effort=<effort> \
 
 ### Rounds — full COLD passes vs WARM delta rounds
 `scripts/codex-gate.sh` wraps the invocation above with the companion guard, a per-round receipt, and
-a warm-resume mode (to port: copy it + `scripts/codex-gate-guard/claude`):
+a warm-resume mode (to port: copy it, `scripts/codex-gate-guard/claude` and `scripts/kit-models.json`, which it reads
+its default model from):
 
 ```
 scripts/codex-gate.sh -o OUT [-m MODEL] [-e EFFORT] [-C REPO] [-t SECS] -f PROMPT_FILE            # FULL cold pass
@@ -548,7 +549,7 @@ port (contrast the Gemini gate, which must ship the payload to `agy` — see § 
 
 ## Gemini cross-family gate
 
-Copy `scripts/cold-review-gemini.sh`, `scripts/gemini-gate-supervisor.mjs`, `scripts/gemini-gate-slices.mjs`, and this file together. The runner is model-agnostic except for the `agy` invocation.
+Copy `scripts/cold-review-gemini.sh`, `scripts/gemini-gate-supervisor.mjs`, `scripts/gemini-gate-slices.mjs`, `scripts/kit-models.json` (the runner reads its model from it), and this file together. The runner is model-agnostic except for the `agy` invocation.
 
 ### Purpose
 

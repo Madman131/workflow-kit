@@ -331,8 +331,9 @@ test("the stale sweep removes ONLY this tool's run directories whose wrapper and
   try {
     const dead = spawnSync(NODE, ["-e", ""]).pid, dead2 = spawnSync(NODE, ["-e", ""]).pid, live = process.pid;
     const make = (name, extra) => planted(F.root, name, extra === null ? null : typeof extra === "string" ? extra : marker(name, extra));
-    const gone = [make("kt-DeAd01", { wrapperPid: dead, childPid: dead2 }), make("kt-DeAd02", { wrapperPid: dead, childPid: null })];
+    const gone = [make("kt-DeAd01", { wrapperPid: dead, childPid: dead2 }), make("kt-DeAd02", { wrapperPid: dead2, childPid: dead })];
     const kept = [
+      make("kt-NoCh01", { wrapperPid: dead, childPid: null }),
       make("kt-LiVe01", { wrapperPid: live, childPid: dead }), make("kt-LiVe02", { wrapperPid: dead, childPid: live }),
       make("kt-LiVe03", { wrapperPid: live, childPid: null }), make("kt-FoRg01", { wrapperPid: 1, childPid: null }),
       make("kt-NoMa01", null), make("kt-BaDj01", "{"), make("kt-ToOl01", { wrapperPid: dead, tool: "another-tool" }),
@@ -351,7 +352,7 @@ test("the stale sweep removes ONLY this tool's run directories whose wrapper and
     for (const dir of kept) assert.ok(existsSync(path.join(dir, "payload")), `kept: ${dir}`);
     assert.ok(existsSync(path.join(elsewhere, MARKER)) && lstatSync(path.join(F.root, "kt-SyMl01")).isSymbolicLink());
     // A pid we may not signal is alive.
-    const foreign = make("kt-EpRm01", { wrapperPid: dead });
+    const foreign = make("kt-EpRm01", { wrapperPid: dead, childPid: dead2 });
     assert.deepEqual(sweepStale(F.root, { alive: () => true }).swept, []);
     assert.ok(existsSync(foreign));
     const run = wrap(F.root, nodeChild(""));
@@ -379,6 +380,34 @@ test("a SIGKILLed wrapper's directory survives while its child lives, and the ne
     assert.deepEqual(readdirSync(F.root), []);
   } finally {
     if (childPid > 0 && alive(childPid)) process.kill(childPid, "SIGKILL");
+    F.cleanup();
+  }
+});
+
+test("a marker with NO recorded child is never swept: a live orphan keeps its directory, and so does the same directory after the orphan ends", async () => {
+  const F = fixture();
+  let orphan = null;
+  try {
+    const wrapperPid = spawnSync(NODE, ["-e", ""]).pid;   // a wrapper that is gone
+    const dir = planted(F.root, "kt-OrPh01", marker("kt-OrPh01", { wrapperPid, childPid: null }));
+    // The state a wrapper leaves when it dies between spawning its child and recording the pid: the
+    // child is alive, uses the directory as its TMPDIR, and the marker does not know it.
+    orphan = spawn(NODE, ["-e", "const fs=require('fs'),p=require('path'); setInterval(() => fs.writeFileSync(p.join(process.env.TMPDIR, 'alive'), String(Date.now())), 20)"], { env: envWith(dir), stdio: "ignore" });
+    await until(() => existsSync(path.join(dir, "alive")), "the orphan to write into its directory");
+    for (const label of ["while the orphan lives", "after the orphan ends"]) {
+      assert.deepEqual(sweepStale(F.root).swept, [], label);
+      const run = wrap(F.root, nodeChild(""));
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stderr, /0 stale run directories swept/, label);
+      assert.ok(existsSync(path.join(dir, "payload")), `${label}: the directory stands`);
+      if (orphan.exitCode === null && orphan.signalCode === null) {
+        const ended = new Promise((resolve) => orphan.on("exit", resolve));
+        orphan.kill();   // a process this test started
+        await ended;
+      }
+    }
+  } finally {
+    if (orphan && orphan.exitCode === null && orphan.signalCode === null) orphan.kill();
     F.cleanup();
   }
 });
