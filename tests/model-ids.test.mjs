@@ -103,7 +103,7 @@ test("kit-models.json is coherent: no current id is retired, every replacement i
 test("GATES states the newest-model rule and names exactly the current ids in one paragraph", () => {
   const g = flat("core/GATES.md");
   assert.match(g, /\*\*SEATS BIND THE NEWEST MODEL OF THEIR FAMILY \(Owner rule\); a frontier Claude seat binds the newest Fable\.\*\*/);
-  assert.match(g, /\*\*prove the exact id serves here\*\* with one recorded probe/);
+  assert.match(g, /\*\*prove the exact id serves here\*\* with one recorded probe: it replied, and the served id was read from the CLI's own record of the run \(session record, result JSON or log\)\. Where a CLI echoes no served id, record what it did prove\./);
   assert.match(g, /Then move \*\*every repo's pins together\*\* and re-measure each friendly alias/);
   const at = g.indexOf("**Current ids**"), paragraph = g.slice(at, g.indexOf("*Both columns are capability-equal", at));
   assert.ok(at > 0 && paragraph.length > 100);

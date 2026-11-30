@@ -274,7 +274,8 @@ So, for dev gates:
 
 **SEATS BIND THE NEWEST MODEL OF THEIR FAMILY (Owner rule); a frontier Claude seat binds the newest
 Fable.** Before any pin moves, **prove the exact id serves here** with one recorded probe: it replied,
-and the served id was read from the session record. Then move **every repo's pins together** and
+and the served id was read from the CLI's own record of the run (session record, result JSON or log).
+Where a CLI echoes no served id, record what it did prove. Then move **every repo's pins together** and
 re-measure each friendly alias; where an alias does not resolve to the newest, pin the id.
 `scripts/kit-models.json` is the one place: current ids, measured aliases, probe receipts, and retired
 ids with replacements.

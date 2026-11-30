@@ -20,8 +20,8 @@
   },
   "probes": {
     "codex": "2026-11-29, codex-cli 0.172.0, effort high: each current codex id replied and the served id was read from the session record. The CLI catalog lists the older ids as legacy or previous.",
-    "claude": "2026-11-29, Claude CLI 2.1.312: claude-opus-5-5, claude-sonnet-5-5 and claude-fable-5-2 replied and the served id was read from the session record; claude-haiku-5-5 was seen through the haiku alias.",
-    "gemini": "Bound by the Architect on 2026-11-29 (D-339) after the PM's agy probes; the run receipts are held with that ruling, not in this repository."
+    "claude": "2026-11-29, Claude CLI 2.1.312: claude-opus-5-5, claude-sonnet-5-5 and claude-fable-5-2 replied and the served id was read from the CLI result (modelUsage); claude-haiku-5-5 was seen through the haiku alias. The pinned frontier-consult agent was spawned once through the Agent tool and its reply was served by claude-fable-5-2 (CLI 2.1.312 also printed an unrecognized_model notice for that id).",
+    "gemini": "Bound by the Architect (D-339) after the PM's four-mode runs of Carbon and Neon; the agy evidence is the logged model selection plus its rejection of a made-up name; receipts are held with the ruling, not in this repository."
   },
   "claudeAliases": {
     "measured": "2026-11-29",
