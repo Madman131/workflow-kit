@@ -22,6 +22,7 @@ test("the release note says what was wrong, the fix, what did not change, the re
   assert.match(n, /the rung is the DISPATCHER's obligation; only source-write admission belongs to the worktree's owner/);
   assert.match(n, /is judged against the writer's root/);
   assert.match(n, /with the ABSOLUTE path as `target`/);
+  assert.match(n, /\*\*Prerequisite:\*\* the destination worktree must sit under a declared `worktreeRoots` entry, else `guard-cross-repo-writes` blocks the write, as before/);
   assert.match(n, /\*\*Not changed\.\*\*/);
   assert.match(n, /Source-write admission stays with the owner\./);
   assert.match(n, /`guard-lane-authoring` has NO exemption for a sidecar in another session's lane/);

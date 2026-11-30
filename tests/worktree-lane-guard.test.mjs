@@ -577,6 +577,55 @@ test("PERMIT PATH: a Builder-rooted brief (the project dir IS the lane) keeps it
   } finally { R.cleanup(); }
 });
 
+// D-352: one Write meets every guard registered on it, so the dispatcher's two writes (its own sidecar,
+// then the brief) are only open when all three pass them.
+const WRITE_GUARDS = ["guard-cross-repo-writes.mjs", "guard-lane-authoring.mjs", "guard-brief-rung.mjs"];
+const registeredWriteGuards = () => JSON.parse(readFileSync(path.join(KIT, "templates", "settings.json"), "utf8"))
+  .hooks.PreToolUse.find((group) => group.matcher.startsWith("Write|")).hooks
+  .map((hook) => /\/(guard-[\w-]+\.mjs)/.exec(hook.command)?.[1]).filter(Boolean);
+// guard-cross-repo-writes reads the path's spelling alone, and always allows these whatever is declared.
+const alwaysAllowed = (R, file) => underScratch(file) ||
+  [R.clone, path.join(os.homedir(), ".claude")].some((root) => file === root || file.startsWith(root + path.sep));
+
+test("DISPATCHER PATH, all three write guards: under a declared root both writes pass; outside every root only guard-cross-repo-writes blocks the brief, and names the cure", () => {
+  const R = rig();
+  try {
+    assert.deepEqual(registeredWriteGuards(), WRITE_GUARDS, "these are every guard the kit registers on a write");
+    declareAs(R.clone, SID, "pm-task");
+    for (const lane of [R.lane, R.far]) declareAs(lane, "builder-session", "builder-task");
+    const own = path.join(R.clone, ".claude", "brief-rung.json");
+    // [cross-repo, lane, rung] on one Write. `seen` is the path the cross-repo guard is shown.
+    const allThree = (target, seen = target) => [R.crossRepo(seen), ...Object.values(bothGuards(R, target))];
+    const denied = (verdicts) => verdicts.map((v) => v.denied);
+    const reasons = (verdicts) => verdicts.map((v) => v.reason).join("\n");
+    const passes = (verdicts, label) => assert.deepEqual(denied(verdicts), [false, false, false], `${label}: ${reasons(verdicts)}`);
+
+    const inside = path.join(R.lane, "briefs", "chip.md");
+    sidecar(R.clone, inside, { taskId: "pm-task" });
+    passes(allThree(own), "under a declared root, the PM's own sidecar");
+    passes(allThree(inside), "under a declared root, the brief");
+
+    // OUTSIDE EVERY DECLARED ROOT. Where the rig's temp dir is itself an always-allowed scratch root,
+    // the real path proves nothing, so the cross-repo guard is shown a stand-in outside all of them
+    // (it never reads the disk). The other two guards always judge the real worktree.
+    const outside = path.join(R.far, "briefs", "chip.md");
+    const outsideRoot = alwaysAllowed(R, outside) ? path.join(path.parse(R.far).root, "kit-test-definitely-outside") : R.away;
+    const seen = path.join(outsideRoot, "lane-far", "briefs", "chip.md");
+    assert.equal(alwaysAllowed(R, seen), false, "precondition: the probe sits outside every always-allowed root");
+    sidecar(R.clone, outside, { taskId: "pm-task" });
+    passes(allThree(own), "outside every root, the PM's own sidecar is still its own file");
+    const blocked = allThree(outside, seen);
+    assert.deepEqual(denied(blocked), [true, false, false], reasons(blocked));
+    assert.ok(blocked[0].reason.includes(`target ${seen} is outside this repo`), blocked[0].reason);
+    assert.match(blocked[0].reason, /declare the root in `\.claude\/kit\.config\.json` `worktreeRoots` \(`init --worktree-roots <abs>`\) when it is a worktree of THIS repo/);
+    // The cure, followed: the same write with that root declared. The deny above was about the
+    // missing declaration and nothing else.
+    config(R.clone, { worktreeRoots: [R.root, outsideRoot] });
+    sidecar(R.clone, outside, { taskId: "pm-task" });
+    passes(allThree(outside, seen), "with the root declared, the same brief");
+  } finally { R.cleanup(); }
+});
+
 test("RUNG: the controller switch is the WRITER's for a brief and stays the OWNER's for a source write", () => {
   const R = rig();
   try {
