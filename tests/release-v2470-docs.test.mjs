@@ -115,21 +115,20 @@ test("(e) the README note says what changed, the measured leak, the residuals an
   assert.match(n, /\*\*Adopters\.\*\* Byte-copy `scripts\/doctor-orphans\.mjs`, `scripts\/archive-plan\.mjs`, `skills\/closeout\/SKILL\.md`, `skills\/closeout\/ARCHIVE\.md`, `core\/MULTI_AGENT\.md` and `core\/GATES\.md`/);
 });
 
-test("version is 2.47.0 everywhere", () => {
-  assert.equal(read("VERSION").trim(), "2.47.0");
-  assert.equal(JSON.parse(read("package.json")).version, "2.47.0");
-  assert.match(read("README.md"), /^# workflow-kit — v2\.47\.0$/m);
+test("the v2.47.0 release note is still in the README (the version stamp itself moves with each release; v2.48.0 pins the current one)", () => {
+  assert.match(read("README.md"), /^## What's new in v2\.47\.0 /m);
 });
 
 const KIT = fileURLToPath(new URL("..", import.meta.url));
 const BASE = "3e4958fe8ee28558adcb0b118c6365f923465729";   // v2.46.0
+const HEAD_2470 = "38bcd2243eba43c24b74dd22c3e4a98629b28765";   // v2.47.0: history, not the working tree (v2.48.0 edits hooks and init on purpose)
 
 test("no registration and no budgeted template changed: settings.json, codex/, hooks/ and the two stub templates are byte-identical to v2.46.0, and init changes ONLY by the two script copies and their log line", () => {
   let names, initDiff;
   try {
-    names = execFileSync("git", ["-C", KIT, "diff", "--name-only", BASE, "--", "templates/settings.json", "codex", "templates/CLAUDE.md.tmpl", "templates/AGENTS.md.tmpl", "hooks"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    initDiff = execFileSync("git", ["-C", KIT, "diff", "-U0", BASE, "--", ["bin", "init" + ".mjs"].join("/")], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-  } catch { return; }   // no v2.46.0 object here (a tarball, a shallow clone, or a later release has moved the base): nothing to compare
+    names = execFileSync("git", ["-C", KIT, "diff", "--name-only", BASE, HEAD_2470, "--", "templates/settings.json", "codex", "templates/CLAUDE.md.tmpl", "templates/AGENTS.md.tmpl", "hooks"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    initDiff = execFileSync("git", ["-C", KIT, "diff", "-U0", BASE, HEAD_2470, "--", ["bin", "init" + ".mjs"].join("/")], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch { return; }   // no v2.46.0 or v2.47.0 object here (a tarball, a shallow clone): nothing to compare
   assert.equal(names.trim(), "", "no Stop registration moved, and the 8,192 B stubs did not grow");
   const lines = initDiff.split("\n").filter((l) => /^[+-]/.test(l) && !/^(\+\+\+|---) /.test(l));
   const removed = lines.filter((l) => l[0] === "-"), added = lines.filter((l) => l[0] === "+");

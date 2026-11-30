@@ -30,7 +30,8 @@ anything the Owner is waiting on.
    also archives the entry's `alsoTaken` side sessions. If it refuses because a Remote Control client is attached (the plan
    flags `needsRemoteControlOff`), turning Remote Control off for that session is part of the archive ONLY where the Owner's
    standing yes says so; then retry once. Otherwise KEEP the session and report "needs Remote Control off". A refusal for live
-   work keeps it.
+   work keeps it, so
+   `TaskStop` your own background tasks before your session is archived.
 6. **Receipt**, in the closeout message: every archived session (name and id), every kept one (name, id, why), the doctor's
    report with its likely leftovers, and any Remote Control action.
 

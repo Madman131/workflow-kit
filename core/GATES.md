@@ -272,6 +272,19 @@ So, for dev gates:
 | **Ordinary new T2, or routine historical T3** (incl. reversible prod, chain/stateful) | **workhorse · high** | **workhorse · high** |
 | **Action flag: irreversible · money/ledger · auth/credential** (rare, catastrophic-if-wrong) | **frontier · xhigh** | **frontier · xhigh** |
 
+**SEATS BIND THE NEWEST MODEL OF THEIR FAMILY (Owner rule); a frontier Claude seat binds the newest
+Fable.** Before any pin moves, **prove the exact id serves here** with one recorded probe: it replied,
+and the served id was read from the session record. Then move **every repo's pins together** and
+re-measure each friendly alias; where an alias does not resolve to the newest, pin the id.
+`scripts/kit-models.json` is the one place: current ids, measured aliases, probe receipts, and retired
+ids with replacements.
+
+**Current ids** (from `scripts/kit-models.json`; a test holds this paragraph to it), for the matrix
+cells and your `core/BINDINGS.md`: **Codex** workhorse `gpt-6.2-sol` (also the runner's default),
+frontier `gpt-6.2-astra` for the highest-stakes cell only; also current: `gpt-6.1-terra`,
+`gpt-6-luna`. **Claude** frontier `claude-fable-5-2`; also current: `claude-opus-5-5`,
+`claude-sonnet-5-5`, `claude-haiku-5-5`.
+
 *Both columns are capability-equal per the vocabulary above. **Standing effort is `high`**, completing
 the DEFAULT-LOW ruling whose prose an all-`xhigh` matrix would contradict. A compute-weather mode that
 leans on one family gets no reduced seat in the other — it uses these same cells, so that mode costs
@@ -415,7 +428,7 @@ scripts/codex-gate.sh -o OUT2 -C REPO [-t SECS] --resume "$(cat OUT.thread)" -f 
 # background mechanism.) CRITICAL: the gate FAILS CLOSED (exit 3, OUT absent) on a self-timeout or an
 # auth death, so a poll that only waits for OUT to appear would hang FOREVER — break on the process
 # exit; a nonzero exit OR a missing receipt in OUT is a fail-closed non-pass, never "keep polling".
-nohup scripts/codex-gate.sh -o OUT -m gpt-5.6-sol -e xhigh -t 2400 -f PROMPT_FILE >OUT.log 2>&1 &  # edge-cell binding; effort capped at xhigh (max = escalation-only)
+nohup scripts/codex-gate.sh -o OUT -m gpt-6.2-astra -e xhigh -t 2400 -f PROMPT_FILE >OUT.log 2>&1 &  # edge-cell binding; effort capped at xhigh (max = escalation-only)
 gate_pid=$!; wait "$gate_pid"; gate_rc=$?   # rc 0 AND receipt in OUT = verdict; else fail-closed (see OUT.log)
 ```
 
@@ -538,7 +551,7 @@ Copy `scripts/cold-review-gemini.sh`, `scripts/gemini-gate-supervisor.mjs`, `scr
 
 ### Purpose
 
-`scripts/cold-review-gemini.sh` uses Gemini 3.8 Flash High through the Antigravity CLI to cold-review a design or code changeset before commit/deploy. Its value is decorrelated blind spots. It is read-only with respect to code, Git, and production; its default durable side effect is an append to `docs/journal/gemini_review_log.md`.
+`scripts/cold-review-gemini.sh` uses Gemini 4 Neon High through the Antigravity CLI to cold-review a design or code changeset before commit/deploy. Its value is decorrelated blind spots. It is read-only with respect to code, Git, and production; its default durable side effect is an append to `docs/journal/gemini_review_log.md`.
 
 Before every real model invocation, the runner creates a private-index snapshot commit from the caller's
 current artifact and checks it out in a temporary **detached worktree**. Payload assembly, Git discovery,
@@ -726,7 +739,7 @@ passed to its version probe and provider. Receipts bind the stable subscription 
 exact supported `1.2.2` version, model, effort, settings fingerprint, and nonsecret rig ID, never an
 operator home path. The runner rechecks that exact settings fingerprint after each provider response
 and before any receipt or aggregate. It requires
-`gemini-3.8-flash-high` at `high` effort, an empty disposable system-temp workspace, and exactly one
+`gemini-4-neon-high` at `high` effort, an empty disposable system-temp workspace, and exactly one
 NDJSON standard-input user event containing the complete prompt, so private review material is never
 an `agy` command-line argument. It passes `--input-format stream-json`, `--sandbox`,
 `--disable-slash-commands`, `--output-format stream-json`, and `--print-timeout <N>s`; it never passes

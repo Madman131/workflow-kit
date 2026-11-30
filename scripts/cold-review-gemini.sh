@@ -25,7 +25,7 @@
 # commit and reviews only its detached worktree; the caller tree may change without changing the
 # artifact. Persistent side-effect: appends a typed attempt to docs/journal/gemini_review_log.md
 # (excluded from the diff payload) for the payload-tuning loop — suppress with --no-log. For a large
-# payload it also writes a short-lived temp file (mktemp -d, removed on exit) that agy reads via --add-dir.
+# payload it also writes a short-lived temp file (in a mktemp directory under TMPDIR, removed on exit) that agy reads via --add-dir.
 # Legacy auth/model use your own Google AI Pro session cached by `agy`. Frozen exact-tuple review normally uses
 # a subscription-only `agy` stream in an empty disposable cwd; strict manual packet export/import remains the
 # explicit high-sensitivity fallback. Neither frozen route uses REST/API credentials.
@@ -39,7 +39,6 @@
 #   --selftest  run the deterministic legacy fake-agy reliability harness (no network/model call)
 set -uo pipefail
 
-MODEL="Gemini 3.8 Flash (High)"  # gate-binding-ok: out-of-matrix — the Gemini cross-family seat; core/GATES.md § Model · effort matrix binds the Codex and Claude gate columns only. Read by an adopting repo's seat-binding checker; the kit ships none.
 MAX_FILE_BYTES=120000
 CANARY_SPAN=32768
 CANARY_MIN=2
@@ -50,6 +49,13 @@ INLINE_INGEST_MAX_DEFAULT=81920
 GATE_ARTIFACT_DIR=".gemini-gate"
 
 SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The seat's model is current.gemini.displayName in scripts/kit-models.json, the one place the kit
+# names model ids. FAIL CLOSED: a review must never run on a model nobody named.
+MODEL="$(node -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).current.gemini.displayName))' "$SCRIPT_DIR/kit-models.json" 2>/dev/null)" || MODEL=""  # gate-binding-ok: out-of-matrix — the Gemini cross-family seat; core/GATES.md § Model · effort matrix binds the Codex and Claude gate columns only. Read by an adopting repo's seat-binding checker; the kit ships none.
+case "$MODEL" in
+  ''|undefined|null|-*|*[!A-Za-z0-9\ ._\(\)-]*)
+    echo "cold-review-gemini: cannot read the review model: $SCRIPT_DIR/kit-models.json must hold a plain model name at current.gemini.displayName. Fix or restore that file." >&2; exit 2 ;;
+esac
 SOURCE_REPO_ROOT="$(cd -P "$SCRIPT_DIR/.." && pwd)"
 REPO_ROOT="$SOURCE_REPO_ROOT"
 REVIEW_SCRIPT_DIR="$SCRIPT_DIR"
@@ -178,7 +184,7 @@ cold-review-gemini: CODE MODE is reserved — pick by WHO BUILT the change.
                                        --folded docs/journal/<feature>_cold_review.md
 
   Code gate, CLAUDE-as-Builder → use CODEX (core/GATES.md):
-    scripts/codex-gate.sh -o OUT -m gpt-5.6-terra -e high -C <repo> -f PROMPT.md
+    scripts/codex-gate.sh -o OUT -m gpt-6.2-sol -e high -C <repo> -f PROMPT.md
 
   Code gate, CODEX-as-Builder → Codex cannot gate itself, so GEMINI IS the
   cross-family lens here (core/BINDINGS.md). SANCTIONED:
@@ -764,7 +770,9 @@ if [ "$FROZEN_DISPATCH" = "1" ]; then
   if is_automated_frozen_run; then publish_subscription_exec_owner; fi
   exec node "$SCRIPT_DIR/gemini-frozen-gate.mjs" "${frozen_args[@]}"
 fi
-TMPD="$(mktemp -d)" || { ATTEMPT_DETAIL="could not create a temp dir"; echo "cold-review-gemini: $ATTEMPT_DETAIL." >&2; record_attempt FAILED_TOOL "$ATTEMPT_DETAIL"; exit 3; }
+# A path template, because macOS mktemp ignores TMPDIR without one.
+TMP_BASE="${TMPDIR:-/tmp}"
+TMPD="$(mktemp -d "${TMP_BASE%/}/kit-cold-review.XXXXXX")" || { ATTEMPT_DETAIL="could not create a temp dir"; echo "cold-review-gemini: $ATTEMPT_DETAIL." >&2; record_attempt FAILED_TOOL "$ATTEMPT_DETAIL"; exit 3; }
 if [ "$DRY_RUN" = "0" ]; then
   if ! refuse_hardlinked_durable_log; then
     echo "cold-review-gemini: $ATTEMPT_DETAIL" >&2

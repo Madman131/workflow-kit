@@ -1,0 +1,20 @@
+{
+  "exempt": [
+    {
+      "path": "acceptance/fixtures/pre-v2.1-guard-cross-repo-writes.mjs",
+      "count": 3,
+      "reason": "A verbatim copy of the pre-v2.1 guard, run side by side with the shipped one. Its allowed-root list and deny text name the scratch roots as data; it writes no file."
+    },
+    {
+      "path": "acceptance/plant-the-bug.sh",
+      "count": 1,
+      "reason": "A case pattern that recognises when the scratch directory sits under an allowed root, so the deny probe can pick a target outside every root. It writes nothing there."
+    },
+    {
+      "path": "tests/codex-guard.test.mjs",
+      "count": 11,
+      "reason": "The tests that characterise the guard's allowed scratch roots: the literals are payload targets, expected deny text and test titles. No file is written there."
+    }
+  ],
+  "extraDirs": []
+}

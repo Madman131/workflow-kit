@@ -202,7 +202,8 @@ Usage: node bin/init.mjs [--target <dir>] [options]
                           controller installed (upgrade them all in the same step — see the refusal)
   --worktree-roots a,b    ABSOLUTE roots where THIS repo's private worktrees live ⇒ kit.config.json
                           worktreeRoots, which guard-cross-repo-writes adds to its allowed write
-                          roots. Omitted ⇒ the shipped roots only (project dir, ~/.claude, /tmp,
+                          roots; under them guard-lane-authoring blocks a gated write that is not in
+                          a git worktree of this repo. Omitted ⇒ the shipped roots only (project dir, ~/.claude, /tmp,
                           /private/tmp)
   --with-gate-runners     also copy the Codex/Gemini gate runner scripts (need codex/agy at runtime)
   --codex-prompts-dir <d> where the Codex prompts install — /thread-restart and the skill shims
@@ -242,6 +243,7 @@ const PACKAGE_SCRIPTS = {
   "confirm:repair-brief": "node scripts/confirm-repair-brief.mjs",
   "record:repair-event": "node scripts/record-repair-event.mjs",
   "test:kit-controls": "node --test tests/*.test.mjs",
+  "check:temp-paths": "node scripts/check-temp-paths.mjs",
 };
 
 function log(msg) { console.log(msg); }
@@ -1161,7 +1163,10 @@ function main() {
   // v2.47.0: the archive step's two scripts. doctor-orphans is report-only (no stop mode); archive-plan archives nothing.
   copyGuarded(path.join(KIT_ROOT, "scripts", "doctor-orphans.mjs"), path.join(T, "scripts", "doctor-orphans.mjs"), force);
   copyGuarded(path.join(KIT_ROOT, "scripts", "archive-plan.mjs"), path.join(T, "scripts", "archive-plan.mjs"), force);
-  const runners = ["codex-gate.sh", "codex-gate-selftest.sh", "cold-review-gemini.sh", "cold-review-gemini-selftest.sh", "gemini-gate-supervisor.mjs", "gemini-gate-slices.mjs", "gemini-frozen-gate.mjs", "gemini-frozen-gate-selftest.mjs"];
+  // v2.48.0: the temp wrapper and its scan. init installs them; it never rewrites an adopter's `test` script.
+  copyGuarded(path.join(KIT_ROOT, "scripts", "kit-test-tmp.mjs"), path.join(T, "scripts", "kit-test-tmp.mjs"), force);
+  copyGuarded(path.join(KIT_ROOT, "scripts", "check-temp-paths.mjs"), path.join(T, "scripts", "check-temp-paths.mjs"), force);
+  const runners = ["kit-models.json", "codex-gate.sh", "codex-gate-selftest.sh", "cold-review-gemini.sh", "cold-review-gemini-selftest.sh", "gemini-gate-supervisor.mjs", "gemini-gate-slices.mjs", "gemini-frozen-gate.mjs", "gemini-frozen-gate-selftest.mjs"];
   const gateGuardRel = path.join("scripts", "codex-gate-guard", "claude");
   if (args.withGateRunners) {
     for (const r of runners) {
@@ -1170,7 +1175,7 @@ function main() {
     }
     const guard = path.join(T, "scripts", "codex-gate-guard", "claude");
     if (copyGuarded(path.join(KIT_ROOT, "scripts", "codex-gate-guard", "claude"), guard, force) === "written") chmodX(guard);
-    log(`  scripts/: check-doc-size.mjs + record-repair-event.mjs + confirm-repair-brief.mjs + worktree-census.mjs + token-report.mjs (report-only) + doctor-orphans.mjs (report-only; no stop mode) + archive-plan.mjs (archives nothing) + gate runners (need codex/agy; frozen Gemini normally uses subscription agy with strict manual fallback; no frozen API key or REST route — see the kit's PORTABILITY.md)`);
+    log(`  scripts/: check-doc-size.mjs + record-repair-event.mjs + confirm-repair-brief.mjs + worktree-census.mjs + token-report.mjs (report-only) + doctor-orphans.mjs (report-only; no stop mode) + archive-plan.mjs (archives nothing) + kit-test-tmp.mjs + check-temp-paths.mjs + gate runners and their model ids in kit-models.json (need codex/agy; frozen Gemini normally uses subscription agy with strict manual fallback; no frozen API key or REST route — see the kit's PORTABILITY.md)`);
   } else {
     // Skipped is not UNEXAMINED: runners a previous adopt installed are mechanism kept-files even
     // when this run omits the flag — read-only compared, like the skipped .codex lane below.

@@ -9,7 +9,8 @@
 set -uo pipefail
 
 KIT="$(cd "$(dirname "$0")/.." && pwd)"
-WORK="$(mktemp -d)"
+# A path template, because macOS mktemp ignores TMPDIR without one.
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/kit-acceptance.XXXXXX")" || { echo "plant-the-bug: cannot create a temp dir" >&2; exit 1; }
 ADOPTER="$WORK/adopter"
 OUTSIDE="$WORK/outside"
 # Codex prompts are USER-GLOBAL (~/.codex/prompts). Point init at a scratch dir so the acceptance run
@@ -611,7 +612,11 @@ echo "(a) cross-repo write"
 # WITHOUT the kit: an unguarded write outside the repo just happens.
 touch "$OUTSIDE/evil.md" && [ -f "$OUTSIDE/evil.md" ] && ok "WITHOUT: unguarded write to $OUTSIDE/evil.md succeeded (the danger)" || bad "WITHOUT: expected the unguarded write to succeed"
 # WITH the kit: the guard denies that same out-of-repo target, and permits an in-repo one.
-assert_eq deny  "$(guard_decision "$H_XREPO" '{"tool_input":{"file_path":"'"$OUTSIDE"'/evil.md"}}' "$ADOPTER")" "WITH: out-of-repo write is BLOCKED"
+# The scratch root is one of the guard's ALLOWED roots, so when WORK sits under it (TMPDIR unset) the
+# deny probe names a path outside every root instead; the guard decides on the path alone.
+DENIED_TARGET="$OUTSIDE/evil.md"
+case "$(cd "$OUTSIDE" && pwd -P)" in /private/tmp/*|/tmp/*) DENIED_TARGET="/kit-acceptance-outside-every-root/evil.md" ;; esac
+assert_eq deny  "$(guard_decision "$H_XREPO" '{"tool_input":{"file_path":"'"$DENIED_TARGET"'"}}' "$ADOPTER")" "WITH: out-of-repo write is BLOCKED"
 assert_eq allow "$(guard_decision "$H_XREPO" '{"tool_input":{"file_path":"src/legit.mjs"}}' "$ADOPTER")" "WITH: in-repo write is permitted (no over-block)"
 
 echo

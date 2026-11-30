@@ -1,16 +1,19 @@
-// v2.44.2: the Gemini cross-family seat is rebound from the retired Gemini 3.1 Pro (High) to Gemini 3.8 Flash (High).
+// v2.44.2: the Gemini cross-family seat was rebound after Antigravity retired the Pro model it used.
+// Since v2.48.0 the binding lives in scripts/kit-models.json, so a later Gemini move edits that file and GATES.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
-test("both Gemini scripts and GATES.md bind the 3.8 Flash model", () => {
-  assert.match(read("scripts/cold-review-gemini.sh"), /^MODEL="Gemini 3\.8 Flash \(High\)"  # gate-binding-ok:/m);
-  assert.match(read("scripts/gemini-frozen-gate.mjs"), /SUBSCRIPTION_MODEL = "gemini-3\.8-flash-high", SUBSCRIPTION_EFFORT = "high"/);
+test("both Gemini scripts and GATES.md bind the model kit-models.json names", () => {
+  const { displayName, id } = JSON.parse(read("scripts/kit-models.json")).current.gemini;
+  assert.match(read("scripts/cold-review-gemini.sh"), /^MODEL="\$\(node -e .*current\.gemini\.displayName.*# gate-binding-ok:/m);
+  assert.match(read("scripts/gemini-frozen-gate.mjs"), /\.current\.gemini\.id;[\s\S]*^const SUBSCRIPTION_MODEL = subscriptionModel\(\);$/m);
+  assert.match(read("scripts/gemini-frozen-gate.mjs"), /SUBSCRIPTION_EFFORT = "high"/);
   const g = read("core/GATES.md");
-  assert.match(g, /uses Gemini 3\.8 Flash High through the Antigravity CLI/);
-  assert.match(g, /^`gemini-3\.8-flash-high` at `high` effort/m);
+  assert.ok(g.includes(`uses ${displayName.replace(/[()]/g, "")} through the Antigravity CLI`));
+  assert.ok(g.split("\n").some((line) => line.startsWith(`\`${id}\` at \`high\` effort`)));
 });
 
 test("no live script or GATES.md still names the retired model", () => {
