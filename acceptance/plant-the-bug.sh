@@ -913,6 +913,32 @@ assert_eq allow "$(guard_decision "$H_LANE" '{"session_id":"'"$SID"'","tool_inpu
 rm -f "$DECL"
 
 echo
+echo "(worktree brief, v2.48.1) a PM in the primary clone dispatches a brief into a worktree another session holds"
+H_RUNG="$ADOPTER/.claude/hooks/guard-brief-rung.mjs"
+git -C "$ADOPTER" commit -q --allow-empty --no-verify -m "worktree base" && git -C "$ADOPTER" worktree add -q -b builder-lane "$WORK/builder-lane" || bad "could not create the Builder's worktree"
+# The physical spelling: it is what the rung names as the brief's target.
+LANE="$(cd "$WORK/builder-lane" && pwd -P)"
+mkdir -p "$LANE/.claude"
+printf '{"mode":"in-thread","sessionId":"builder-session","taskId":"builder-task","tier":"T2"}\n' > "$LANE/.claude/task-lane.json"
+printf '{"mode":"in-thread","sessionId":"%s","taskId":"accept","tier":"T2"}\n' "$SID" > "$DECL"
+rm -f "$ADOPTER/.claude/brief-rung.json"
+pm_write() { printf '{"session_id":"%s","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$SID" "$1"; }
+BRIEF="$LANE/briefs/chip.md"
+assert_eq deny  "$(guard_decision "$H_LANE" "$(pm_write "$LANE/.claude/brief-rung.json")" "$ADOPTER")" "lane guard: the PM may NOT write a sidecar inside the Builder's lane"
+assert_eq deny  "$(guard_decision "$H_RUNG" "$(pm_write "$BRIEF")" "$ADOPTER")" "brief rung: with no sidecar of the PM's own, the brief is BLOCKED"
+assert_eq allow "$(guard_decision "$H_LANE" "$(pm_write "$ADOPTER/.claude/brief-rung.json")" "$ADOPTER")" "lane guard: the PM writes its OWN sidecar"
+assert_eq allow "$(guard_decision "$H_RUNG" "$(pm_write "$ADOPTER/.claude/brief-rung.json")" "$ADOPTER")" "brief rung: the PM writes its OWN sidecar"
+printf '{"sessionId":"%s","target":"%s","nonce":"accept-pm-1","dispatch_kind":"build","task_id":"accept","checks":[{"command":"c","output":"o"}]}\n' "$SID" "$BRIEF" > "$ADOPTER/.claude/brief-rung.json"
+lane_state() { find "$LANE/.claude" -type f -exec cksum {} + | LC_ALL=C sort | cksum; }
+LANE_BEFORE="$(lane_state)"
+assert_eq allow "$(guard_decision "$H_LANE" "$(pm_write "$BRIEF")" "$ADOPTER")" "lane guard: the brief itself is permitted"
+assert_eq allow "$(guard_decision "$H_RUNG" "$(pm_write "$BRIEF")" "$ADOPTER")" "brief rung: the PM's own sidecar PERMITS the brief (absolute target)"
+assert_eq "$LANE_BEFORE" "$(lane_state)" "the permitted brief left the Builder's .claude/ untouched (no ledger row, no nonce)"
+assert_eq deny  "$(guard_decision "$H_RUNG" "$(pm_write "$BRIEF")" "$ADOPTER")" "brief rung: the same ritual does not dispatch twice"
+rm -f "$ADOPTER/.claude/brief-rung.json" "$DECL"
+git -C "$ADOPTER" worktree remove --force "$WORK/builder-lane"
+
+echo
 if [ "$FAILURES" -eq 0 ]; then
   printf '\033[32mACCEPTANCE PASSED\033[0m — every control observed BOTH permitting and blocking.\n'
   exit 0
