@@ -24,7 +24,9 @@
 //                   template goes to the working directory, so it is not reported.
 //
 // NARROWING, ALL OF IT: a line whose first non-blank characters are //, #, * or /* is a comment and
-// is skipped (this also skips a shell case arm that begins with *). Trailing comments are read.
+// is skipped (this also skips a shell case arm that begins with *). Trailing comments are read. The
+// word in a Python import list (from tempfile import …) is not an invocation. A shell variable or a
+// non-literal argv element counts as a template operand, so a template held in a variable is not judged.
 //
 // LIMITS — this is a static, line-by-line scan, a tripwire and not proof: a child spawned with an
 // environment built from scratch drops TMPDIR (node then uses the shared temp directory); a path
