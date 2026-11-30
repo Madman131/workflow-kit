@@ -222,8 +222,18 @@ test("symlink escapes are caught: out of a declared lane, into an undeclared one
       assert.equal(stateOf(v), "symlink-path", label);
       assert.equal(R.write(path.join(at, "notes.md")).denied, true, `${label}: the symlink rule covers docs too`);
     }
+    // From one declared lane straight onto the ROOT of another declared lane. The nearest .git, found
+    // through the link, is the destination's and verifies; the lane being escaped still answers.
+    declare(R.far);
+    const across = link(path.join(R.lane, "to-far-root"), R.far);
+    const crossed = R.write(path.join(across, "src", "a.mjs"));
+    assert.equal(stateOf(crossed), "symlink-path", "out of one worktree into another, both declared");
+    assert.ok(crossed.reason.includes(path.join(R.lane, ".claude", "task-lane.json")));
+    undeclare(R.far);
     // From the CLONE into another repository: the clone's symlink rule still answers (as before).
     declare(R.clone);
+    const toLaneRoot = link(path.join(R.clone, "to-lane-root"), R.lane);
+    assert.equal(stateOf(R.write(path.join(toLaneRoot, "src", "a.mjs"))), "symlink-path", "out of the project into a declared lane, as before");
     const fromClone = link(path.join(R.clone, "vendor-link"), path.join(R.other, "src"));
     assert.equal(stateOf(R.write(path.join(fromClone, "a.mjs"))), "symlink-path");
     undeclare(R.clone);
