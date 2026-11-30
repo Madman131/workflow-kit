@@ -35,7 +35,7 @@
    "test": "node scripts/kit-test-tmp.mjs -- node -e \"process.exit(7)\"; test $? -eq 7 || { echo \"kit-test-tmp canary FAILED: the wrapper did not pass exit status 7 through\" >&2; exit 1; }; node scripts/kit-test-tmp.mjs -- npm run test:inner --",
    ```
 
-   **Move any `pretest` and `posttest` inside the wrapped chain:** npm would run them outside it. Rename them (say `test:pre` and `test:post`) and chain them in the same order, so a failure still stops the run: `"test:inner": "npm run test:pre && <your test command> && npm run test:post"`. If your command uses `;` or `||`, give it its own script and chain that, so precedence cannot change. Flags reach the LAST command of `test:inner`.
+   **RENAME `pretest` → `pretest:inner` and `posttest` → `posttest:inner`.** npm would run `pretest` and `posttest` outside the wrapper; the `:inner` ones run around `test:inner`, inside the wrapper, and `npm test -- <flags>` reaches only the test command (measured on npm 11.19.0: PRE, then the command with the flags, then POST, exit 0). Within `test:inner` the flags reach its own last command.
 3. Run `npm run check:temp-paths`; fix each hit, or exempt it with a reason.
 4. List the temp root before and after one full run; done means no new entry attributable to your repo.
 5. From a session whose project dir is the canonical clone, probe a code write into an undeclared worktree, and a brief write into a worktree with no sidecar: both must be blocked.

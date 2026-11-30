@@ -90,8 +90,9 @@ test("the release note says what changed, what did not, the residuals and the ad
   assert.match(n, /moved without `git worktree repair`/);
   assert.match(n, /RENAME `test` to `test:inner`, so an `&&` chain stays whole inside the wrapper/);
   assert.match(n, /the trailing `--` passes `npm test -- <flags>` through to `test:inner`/);
-  assert.match(n, /\*\*Move any `pretest` and `posttest` inside the wrapped chain:\*\* npm would run them outside it\./);
-  assert.match(n, /chain them in the same order, so a failure still stops the run/);
+  assert.match(n, /\*\*RENAME `pretest` → `pretest:inner` and `posttest` → `posttest:inner`\.\*\* npm would run `pretest` and `posttest` outside the wrapper; the `:inner` ones run around `test:inner`, inside the wrapper, and `npm test -- <flags>` reaches only the test command/);
+  assert.match(n, /Within `test:inner` the flags reach its own last command\./);
+  assert.doesNotMatch(n, /test:pre\b|test:post\b/, "the hand-chained form is gone");
   // R1 accuracy: the scanner header lists several narrowings; the legacy in-project worktree changes owner.
   assert.match(n, /Its header states every rule and each narrowing\./);
   assert.doesNotMatch(n, /the one narrowing/);

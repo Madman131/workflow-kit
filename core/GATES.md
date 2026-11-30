@@ -477,7 +477,7 @@ gate_pid=$!; wait "$gate_pid"; gate_rc=$?   # rc 0 AND receipt in OUT = verdict;
   passes are *parallel-but-throttled*, run slower, and drain a shared budget, so exhaustion hits both
   lanes at once. Cross-thread session contention has been seen to stall at init on some CLI/host
   states; the `-t` fail-closed self-timeout is the backstop that keeps such a stall bounded rather
-  than silent. Prefer serialising **deep `sol`·xhigh passes** (the edge-cell binding) when both lanes need one.
+  than silent. Prefer serialising **deep edge-cell passes** (`current.codex.highestStakes` in `scripts/kit-models.json`, at `xhigh`) when both lanes need one.
   **This licence does NOT extend to the Gemini gate** — see the note under § Gemini, which refuses a
   second live invocation *mechanically*.
 - **Exit codes:** 0 = receipt-verified verdict in OUT; 2 = usage error; 3 = no verdict / receipt
