@@ -10,6 +10,13 @@
 // `in-thread` (with the tier) or `exempt` (with a ledgered reason). The retired `lane` route is
 // REFUSED with an explicit `lane-retired` state, never a fall-through to "malformed".
 //
+// WHICH CHECKOUT (v2.48.0): each target is judged against the checkout that OWNS it, not only the
+// project dir (payload-targets.mjs resolveOwner). A write into a `git worktree` of this repository,
+// wherever it is, is gated by THAT worktree's declaration and ledger; a gated write under a declared
+// `worktreeRoots` entry that is not such a worktree is denied. Both the spelled path and the physical
+// path (symlinks followed, dangling ones included) are judged, and a deny from either wins. Before
+// this, such a write was "outside the repo" and SKIPPED: a fail-open in the layout the method asks for.
+//
 // HONEST LIMITS (tripwire, not fortress): it binds only Write/Edit-family TOOLS. Bash redirection
 // and codex exec writes are not covered, the same accepted class as guard-cross-repo-writes. It
 // cannot distinguish the main session from subagents, so it gates the superset. A declaration is
@@ -19,7 +26,9 @@
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readFileSync, statSync, writeSync } from "node:fs";
 import path from "node:path";
-import { extractTargets, resolvePatchBase, resolveProjectRoot } from "./payload-targets.mjs";
+import {
+  crossesSymlink, extractTargets, physicalPath, repoContext, resolveOwner, resolvePatchBase, resolveProjectRoot,
+} from "./payload-targets.mjs";
 
 const DECLARATION = path.join(".claude", "task-lane.json");
 const LEDGER = path.join(".claude", "lane-ledger.jsonl");
@@ -60,7 +69,7 @@ function loadKitConfig(projectRoot) {
     // ONLY a truly-absent file (ENOENT) falls back to defaults. A permission/IO error (EACCES/EIO/…)
     // means the config EXISTS but cannot be read — FAIL CLOSED (INVARIANTS rule 5: cannot-read-input ⇒
     // abstain, never green), never silently drop the repo-specific deny families.
-    if (e && e.code === "ENOENT") return { ok: true, executedPathDirs: [] };
+    if (e && e.code === "ENOENT") return { ok: true, executedPathDirs: [], worktreeRoots: [] };
     return { ok: false };
   }
   // A SYMLINKED (or non-regular) config is FAIL-CLOSED, not treated as absent: a dangling symlink
@@ -71,12 +80,18 @@ function loadKitConfig(projectRoot) {
   let parsed;
   try { parsed = JSON.parse(readFileSync(file, "utf8")); } catch { return { ok: false }; }
   if (!isPlainObject(parsed)) return { ok: false };
+  // Read since v2.48.0, so validated: an unreadable root list cannot say which paths it covers. EACH
+  // field is judged on its own, and a VALID root list is returned even when a sibling is malformed:
+  // dropping it would read a gated write under a declared root as outside every checkout and SKIP it,
+  // while guard-cross-repo-writes, which reads only the roots, allows it.
+  const roots = parsed.worktreeRoots === undefined ? [] : parsed.worktreeRoots;
+  const rootsOk = Array.isArray(roots) && roots.every((r) => typeof r === "string" && r.length > 0 && path.isAbsolute(r));
   const dirs = parsed.executedPathDirs === undefined ? [] : parsed.executedPathDirs;
-  if (!isSegmentArray(dirs)) return { ok: false };
+  const dirsOk = isSegmentArray(dirs);
   // Any other key — including a legacy `laneRiskTokens` left by a pre-v1.5 adopt — is deliberately
   // NOT validated here: this hook no longer reads it, and a field a control does not use cannot make
   // that control fail open. Structural corruption (handled above) still fails closed.
-  return { ok: true, executedPathDirs: dirs };
+  return { ok: rootsOk && dirsOk, executedPathDirs: dirsOk ? dirs : [], worktreeRoots: rootsOk ? roots : [] };
 }
 function buildExecutedPathRe(dirs) {
   return new RegExp("^(?:" + dirs.map(escapeRe).join("|") + ")/", "i");
@@ -99,22 +114,6 @@ function isGatedPath(rel) {
   return CODE_EXT_RE.test(rel) || CODE_BASENAME_RE.test(path.posix.basename(rel)) ||
     EXECUTED_PATH_RE.test(rel) || folded.startsWith("scripts/") || folded.startsWith("tests/") ||
     GOVERNED_CONTROL_TREE_RE.test(rel) || !path.posix.basename(rel).includes(".");
-}
-
-function hasSymlinkTraversal(projectRoot, abs) {
-  const relative = path.relative(projectRoot, abs);
-  let current = projectRoot;
-  for (const segment of relative.split(path.sep)) {
-    current = path.join(current, segment);
-    try {
-      const stat = lstatSync(current, { throwIfNoEntry: false });
-      if (!stat) break;
-      if (stat.isSymbolicLink()) return true;
-    } catch {
-      return true;
-    }
-  }
-  return false;
 }
 
 function declarationHash(value) {
@@ -301,7 +300,24 @@ function writeLedger(projectRoot, { decision, state, reason, tier, rel, taskId, 
   }
 }
 
-function deny(projectRoot, rel, state, sessionId, envelopeNote = "") {
+// `projectRoot` is the checkout whose declaration and ledger apply: the OWNER of the blocked target.
+// `configRoot` is where the malformed config sits, which may be the project rather than the owner.
+function deny(projectRoot, rel, state, sessionId, envelopeNote = "", configRoot = projectRoot) {
+  if (state === "worktree-unverified" || state === "unresolvable-path") {
+    process.stdout.write(JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: (state === "worktree-unverified"
+          ? `guard-lane-authoring.mjs blocked ${rel}: declaration state is worktree-unverified. The path is under a declared worktreeRoots entry but is NOT inside a verified git worktree of this repository (${projectRoot}), so no declaration can authorize it and this code write is BLOCKED (fail-closed). ` +
+            `Cure: for SCRATCH files, use your session scratchpad directory, not a declared worktree root. For REPOSITORY work, use a real git worktree of this repository: create one with \`git worktree add\` (fix a moved one with \`git worktree repair\`), then declare in THAT worktree's ${DECLARATION}. ` +
+            `If the files belong to ANOTHER repository, write them from a session whose project dir is that repository. ` +
+            `This deny is ledgered to ${path.join(projectRoot, LEDGER)}.`
+          : `guard-lane-authoring.mjs blocked ${rel}: declaration state is unresolvable-path. Which file this write would land in, or which checkout owns it, could not be established (a symlink loop or an unreadable component), so it is BLOCKED (fail-closed). Fix the path; no declaration changes this.`) + envelopeNote,
+      },
+    }));
+    return;
+  }
   const session = typeof sessionId === "string" && sessionId ? sessionId : "<hook-session-id>";
   if (state === "kit-config-malformed") {
     process.stdout.write(JSON.stringify({
@@ -309,9 +325,10 @@ function deny(projectRoot, rel, state, sessionId, envelopeNote = "") {
         hookEventName: "PreToolUse",
         permissionDecision: "deny",
         permissionDecisionReason:
-          `guard-lane-authoring.mjs blocked ${rel}: ${path.join(projectRoot, KIT_CONFIG)} is present but ` +
-          `MALFORMED (not valid JSON, not an object, or executedPathDirs is not an array of non-empty ` +
-          `path segments). This code write is BLOCKED (fail-closed) — a corrupt repo-specific deny-set ` +
+          `guard-lane-authoring.mjs blocked ${rel}: ${path.join(configRoot, KIT_CONFIG)} is present but ` +
+          `MALFORMED (not valid JSON, not an object, executedPathDirs is not an array of non-empty ` +
+          `path segments, or worktreeRoots is not an array of non-empty absolute paths). ` +
+          `This code write is BLOCKED (fail-closed) — a corrupt repo-specific deny-set ` +
           `must never silently permit writes. Remediate by fixing that file to shape ` +
           `\`{"executedPathDirs":["<dir>"]}\` (optional), by deleting it to fall back to the kit's ` +
           `portable defaults, or by re-running \`node bin/init.mjs\`.` + envelopeNote,
@@ -370,6 +387,86 @@ function deny(projectRoot, rel, state, sessionId, envelopeNote = "") {
   }));
 }
 
+const ALLOW_STATES = ["in-thread:T0", "in-thread:T1", "in-thread:T2", "in-thread:T3", "exempt"];
+
+// Returns judge(abs): the gated row for a write to that absolute path, or null when this guard has no
+// say (outside every checkout it owns, or a path that is not gated).
+function judgeFor({ projectRoot, projectConfig, sessionId }) {
+  const repo = repoContext(projectRoot);
+  const declaredRoots = projectConfig.worktreeRoots ?? [];   // kept even when a sibling field is malformed
+  const checkouts = new Map();
+  // Each owning checkout's declaration and config are read once per call.
+  const checkout = (root) => {
+    if (!checkouts.has(root)) {
+      checkouts.set(root, {
+        declaration: declarationState(root, sessionId),
+        config: root === projectRoot ? projectConfig : loadKitConfig(root),
+      });
+    }
+    return checkouts.get(root);
+  };
+  return (abs) => {
+    const owner = resolveOwner(repo, abs, declaredRoots);
+    // An out-of-repo target is not this control's business (guard-cross-repo-writes owns it), so it
+    // is SKIPPED — not returned as an allow for the whole call, which is what a bare exit would do
+    // to an envelope whose other targets are gated code.
+    if (owner.kind === "outside") return null;
+    const isWorktree = owner.kind === "worktree";
+    // The project dir keeps its own spelling for the declaration and ledger it has always used.
+    const root = isWorktree ? owner.root : projectRoot;
+    const own = isWorktree ? checkout(root).config : projectConfig;
+    // The deny families are the UNION of the project's and the owning checkout's: neither can narrow
+    // the other. Defaults still IDENTIFY code when a config is unreadable.
+    EXECUTED_PATH_RE = buildExecutedPathRe(DEFAULT_EXECUTED_PATH_DIRS
+      .concat(projectConfig.ok ? projectConfig.executedPathDirs : [], own.ok ? own.executedPathDirs : []));
+    const rel = owner.rel.split(path.sep).join("/");
+    const configRoot = !projectConfig.ok ? projectRoot : !own.ok ? root : null;
+    const place = `${physicalPath(isWorktree ? owner.root : projectRoot).path}\n${rel}`;
+
+    // FAIL CLOSED on a corrupt config BEFORE the not-gated skip. On a malformed config
+    // EXECUTED_PATH_RE falls back to defaults, so a path gated ONLY by a config-added source dir is
+    // not identified as gated and would slip through the skip below (a fail-open). When the config
+    // is unreadable we cannot trust that identification, so we block everything NOT statically safe
+    // (only the docs/ and memory/ SUBTREES + the declaration + the ledger — config-independent).
+    // Note this is broader than "docs proceed": a ROOT-level doc (README.md, LICENSE) and every code
+    // path fail closed until the config is fixed.
+    if (configRoot !== null && !isStaticallySafe(rel)) {
+      // Ledger args exactly as the pre-v2.1 single-path branch wrote them: no taskId, no hash — the
+      // declaration was never consulted, and inventing those fields would put a task's identity on a
+      // row that says nothing about that task.
+      return { key: place, rel, state: "kit-config-malformed", decision: "deny", root, worktree: isWorktree, configRoot, ledgerRoot: root, ledger: { rel, sessionId } };
+    }
+    if (owner.kind === "unverified") {
+      // Classified relative to the declared root. Nothing here can be authorized: there is no
+      // verified checkout whose declaration would count.
+      if (!isGatedPath(rel)) return null;
+      return { key: place, rel: abs, state: "worktree-unverified", decision: "deny", root: projectRoot, ledgerRoot: projectRoot, ledger: { rel: abs, sessionId } };
+    }
+
+    const symlinkPath = crossesSymlink(owner.root, path.join(owner.root, owner.rel));
+    if (!symlinkPath && !isGatedPath(rel)) return null;
+
+    const { declaration } = checkout(root);
+    let state = declaration.state;
+    let decision = ALLOW_STATES.includes(state) ? "allow" : "deny";
+    if (symlinkPath) {
+      state = "symlink-path";
+      decision = "deny";
+    }
+    return {
+      key: place, rel, state, decision, root, worktree: isWorktree, ledgerRoot: root,
+      ledger: {
+        rel,
+        reason: declaration.reason,
+        tier: declaration.tier,
+        taskId: declaration.taskId,
+        sessionId: declaration.sessionId ?? sessionId,
+        hash: declaration.declarationHash,
+      },
+    };
+  };
+}
+
 let raw = "";
 process.stdin.on("data", (chunk) => { raw += chunk; });
 process.stdin.on("end", () => {
@@ -384,11 +481,7 @@ process.stdin.on("end", () => {
     process.exit(0);
   }
   const projectRoot = resolveProjectRoot(input);
-  // Build the parameterized regex: portable defaults UNION the (valid) config family. On a
-  // MALFORMED config we build from defaults only (so code paths are still IDENTIFIED as gated) and
-  // block any gated write below — never silently trust a corrupt deny-set.
-  const kitConfig = loadKitConfig(projectRoot);
-  EXECUTED_PATH_RE = buildExecutedPathRe(DEFAULT_EXECUTED_PATH_DIRS.concat(kitConfig.ok ? kitConfig.executedPathDirs : []));
+  const projectConfig = loadKitConfig(projectRoot);
   // EVERY target this payload writes — one for a Claude `file_path`, possibly several for a Codex
   // `apply_patch` envelope (payload-targets.mjs). The three classes are kept DISTINCT here because
   // this hook's two pre-existing no-target states have different remediations and both must survive
@@ -410,63 +503,35 @@ process.stdin.on("end", () => {
     process.exit(0);
   }
 
-  const declaration = declarationState(projectRoot, sessionId);
-  const ALLOW_STATES = ["in-thread:T0", "in-thread:T1", "in-thread:T2", "in-thread:T3", "exempt"];
-
-  // Classify EVERY target before deciding anything. A patch envelope is applied as a unit, so a
-  // per-target early exit would decide the whole call on whichever path happened to come first —
-  // the fail-open a multi-target envelope is built to exploit.
   // A RELATIVE target resolves against the APPLIER's working directory, not the repo root — they
   // differ whenever the session runs in a subdirectory, so resolving against the wrong base gates a
   // path that will never be written while the real one goes unchecked.
   const patchBase = resolvePatchBase(input, projectRoot);
+  // Classify EVERY target before deciding anything. A patch envelope is applied as a unit, so a
+  // per-target early exit would decide the whole call on whichever path happened to come first —
+  // the fail-open a multi-target envelope is built to exploit.
   const gated = [];
+  const judge = judgeFor({ projectRoot, projectConfig, sessionId });
   for (const target of extraction.targets) {
-    const abs = path.resolve(patchBase, String(target));
-    let rel = path.relative(projectRoot, abs);
-    // Outside-repo test must not swallow an in-repo file whose NAME starts with ".." (e.g. root
-    // "..x.mjs") — a bare startsWith("..") would let it bypass the gate, failing open. An
-    // out-of-repo target is not this control's business (guard-cross-repo-writes owns it), so it is
-    // SKIPPED — not returned as an allow for the whole call, which is what a bare exit would do to
-    // an envelope whose other targets are gated code.
-    if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) continue;
-    rel = rel.split(path.sep).join("/");
-
-    // FAIL CLOSED on a corrupt config BEFORE the not-gated skip. On a malformed config
-    // EXECUTED_PATH_RE falls back to defaults, so a path gated ONLY by a config-added source dir is
-    // not identified as gated and would slip through the skip below (a fail-open). When the config
-    // is unreadable we cannot trust that identification, so we block everything NOT statically safe
-    // (only the docs/ and memory/ SUBTREES + the declaration + the ledger — config-independent).
-    // Note this is broader than "docs proceed": a ROOT-level doc (README.md, LICENSE) and every code
-    // path fail closed until the config is fixed.
-    if (!kitConfig.ok && !isStaticallySafe(rel)) {
-      // Ledger args exactly as the pre-v2.1 single-path branch wrote them: no taskId, no hash — the
-      // declaration was never consulted, and inventing those fields would put a task's identity on a
-      // row that says nothing about that task.
-      gated.push({ rel, state: "kit-config-malformed", decision: "deny", ledger: { rel, sessionId } });
-      continue;
-    }
-
-    const symlinkPath = hasSymlinkTraversal(projectRoot, abs);
-    if (!symlinkPath && !isGatedPath(rel)) continue;
-
-    let state = declaration.state;
-    let decision = ALLOW_STATES.includes(state) ? "allow" : "deny";
-    if (symlinkPath) {
-      state = "symlink-path";
-      decision = "deny";
-    }
-    gated.push({
-      rel, state, decision,
-      ledger: {
-        rel,
-        reason: declaration.reason,
-        tier: declaration.tier,
-        taskId: declaration.taskId,
-        sessionId: declaration.sessionId ?? sessionId,
-        hash: declaration.declarationHash,
-      },
+    const text = String(target);
+    const unresolvable = () => ({
+      rel: text, state: "unresolvable-path", decision: "deny", root: projectRoot, ledgerRoot: projectRoot,
+      ledger: { rel: text, sessionId },
     });
+    try {
+      // TWO READINGS of one target, because the writer may take either: the path as spelled
+      // (".." collapsed first) and the path the filesystem would follow (links first).
+      const spelled = judge(path.resolve(patchBase, text));
+      if (spelled?.decision === "deny") { gated.push(spelled); continue; }
+      const landing = physicalPath(path.isAbsolute(text) ? text : `${patchBase}${path.sep}${text}`);
+      if (!landing.ok) { gated.push(unresolvable()); continue; }
+      const physical = judge(landing.path);
+      if (spelled) gated.push(spelled);
+      if (physical && (physical.decision === "deny" || !spelled || physical.key !== spelled.key)) gated.push(physical);
+    } catch {
+      // A crashed PreToolUse hook does not block, so an unexpected failure has to.
+      gated.push(unresolvable());
+    }
   }
 
   if (!gated.length) process.exit(0);
@@ -478,20 +543,28 @@ process.stdin.on("end", () => {
   // "this file was allowed through" when the file was never touched. The STATE stays per-target so
   // a symlinked path in an otherwise clean envelope is still identifiable as the cause.
   const callDecision = gated.some((g) => g.decision === "deny") ? "deny" : "allow";
+  const unledgered = new Set();
   for (const g of gated) {
-    const logged = writeLedger(projectRoot, { decision: callDecision, state: g.state, ...g.ledger });
+    const logged = writeLedger(g.ledgerRoot, { decision: callDecision, state: g.state, ...g.ledger });
     if (!logged) {
-      deny(projectRoot, g.rel, "ledger-error", sessionId);
+      // A fresh worktree has no .claude/ to hold a ledger. A DENY still reports the real reason
+      // there, because that is what the reader must fix; an ALLOW that cannot be logged stays denied.
+      if (callDecision === "deny" && !existsSync(path.join(g.ledgerRoot, ".claude"))) { unledgered.add(g); continue; }
+      deny(g.ledgerRoot, g.rel, "ledger-error", sessionId);
       process.exit(0);
     }
   }
   if (callDecision === "deny") {
     const first = gated.find((g) => g.decision === "deny");
-    const others = gated.filter((g) => g !== first);
-    deny(projectRoot, first.rel, first.state, sessionId,
-      others.length
-        ? ` This write names ${gated.length} gated targets in ONE patch (${gated.map((g) => g.rel).join(", ")}); a patch applies as a unit, so the whole call is blocked. Each target has its own ledger row.`
-        : "");
+    const owner = first.worktree
+      ? ` The target is in the worktree ${first.root} of this repository, so THAT worktree's declaration and ledger apply (the paths above), not ${projectRoot}'s.` +
+        (unledgered.has(first) ? " It has no .claude/ directory yet, so this deny is not ledgered." : "")
+      : "";
+    const named = [...new Set(gated.map((g) => g.rel))];
+    deny(first.root, first.rel, first.state, sessionId, owner + (
+      named.length > 1
+        ? ` This write names ${named.length} gated targets in ONE patch (${named.join(", ")}); a patch applies as a unit, so the whole call is blocked. Each target has its own ledger row.`
+        : ""), first.configRoot);
   }
   process.exit(0);
 });

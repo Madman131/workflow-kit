@@ -42,12 +42,18 @@ Owner) do the committing.
    worktree, install deps there (`npm ci` if the merge touched `package-lock.json` — a clean install of
    exactly the merged lockfile), run the full `npm test` THERE, and only then land the merge on the
    shared branch. The shared checkout's foreign dirty files make any test run there unrepresentative.
+   **`npm ci --ignore-scripts` leaves native modules unbuilt:** run `npm rebuild <module>` before you
+   trust that checkset (an unbuilt one has hung a suite).
 5. **Dependency changes are single-lane:** while a `package.json`/lockfile change is in flight, no other
    lane writes the repo. A lockfile CONFLICT → keep the conflicted lockfile and run `npm install`
    (it resolves the markers, preserving pins); never hand-merge or delete-and-regenerate.
 6. **Pushing the deploy branch has the effect the BINDINGS Deploy line names — in some repos, an auto-deploy to the live service.** EVERY remote push or publication needs a
    fresh Owner GO for the exact head and target, regardless of tier or file type. A push ships the WHOLE branch, including the OTHER lane's
    unpushed commits: before any push, check `git log origin/main..HEAD` for ungated work from ANY lane.
+7. **Read a check script WHOLE before running it in a primary clone or any checkout you do not hold.** A
+   name like `check-…` is not proof it only reads: the kit's `check-codex-hooks-armed.mjs` makes a real
+   `codex exec` write attempt and adds a ledger row. A probe that drives a real CLI or writes state needs
+   the lane holder's OK, like any write; prefer read-only evidence when it answers the question.
 
 ## Task-lane declaration — the binding fact
 *The optional cost-inversion build lane was **RETIRED** by Owner ruling — **authoring is in the designated Builder's retained in-thread context**, not the PM's context.
@@ -60,6 +66,10 @@ What the route carried, what was dropped with it, and what survived generally: `
   the `docs/` and `memory/` subtrees, while the commit floor treats every staged path that is
   not `.md`/`.mdx`/`.rst`/`.txt` (or a README/LICENSE-class basename) as code-bearing. Either
   reader enforces the declaration; neither classifies semantics (IO).
+- **The write guard judges each target against the checkout that OWNS it.** A write into any `git
+  worktree` of this repository needs THAT worktree's declaration, even from a session whose project
+  dir is the canonical clone; it is ledgered there. A gated write under a declared `worktreeRoots`
+  entry that is not such a worktree is blocked (`worktree-unverified`): no declaration authorizes it.
 - **What the readers do NOT bind — stated because the gaps are invisible from the block
   messages.** (a) **Session binding is the write guard's alone:** it compares the declared
   `sessionId` to the live session and blocks a mismatch; the commit floor requires only that

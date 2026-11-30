@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// scripts/run-checks.mjs — the kit's `npm test`: the budget gate AND the control suite, in that
-// order, with a COMBINED exit code.
+// scripts/run-checks.mjs — the kit's `npm run test:inner`, which `npm test` runs inside
+// scripts/kit-test-tmp.mjs: the budget gate AND the control suite, in that order, with a COMBINED
+// exit code.
 //
 // WHY NOT `a && b`. The budget gate is a word-count check; the control suite is what observes every
 // fail-closed control both blocking and permitting (plus the acceptance harness and the FM1 guard).
@@ -32,6 +33,7 @@ if (testFiles.length === 0) {
 
 const RUNGS = [
   { name: "check-skill-budgets", argv: ["scripts/check-skill-budgets.mjs"] },
+  { name: "check-temp-paths", argv: ["scripts/check-temp-paths.mjs"] },
   { name: "kit control suite", argv: ["--test", ...testFiles] },
 ];
 // User-install parity is environment-owned, so clean CI hosts stay hermetic. On a developer host

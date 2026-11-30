@@ -1,0 +1,54 @@
+{
+  "about": "The ONE place the kit names model ids (core/GATES.md § Model · effort matrix). scripts/codex-gate.sh reads current.codex.standard as its default; both Gemini runners read current.gemini. A test (tests/model-ids.test.mjs) fails any kit file that still names a retired id. Rule: every seat binds the newest model of its family; prove an id serves before moving to it; then move every repo together and re-measure each alias.",
+  "current": {
+    "codex": {
+      "standard": "gpt-6.2-sol",
+      "highestStakes": "gpt-6.2-astra",
+      "terra": "gpt-6.1-terra",
+      "luna": "gpt-6-luna"
+    },
+    "claude": {
+      "frontier": "claude-fable-5-2",
+      "opus": "claude-opus-5-5",
+      "sonnet": "claude-sonnet-5-5",
+      "haiku": "claude-haiku-5-5"
+    },
+    "gemini": {
+      "displayName": "Gemini 4 Neon (High)",
+      "id": "gemini-4-neon-high"
+    }
+  },
+  "probes": {
+    "codex": "2026-11-29, codex-cli 0.172.0, effort high: each current codex id replied and the served id was read from the session record. The CLI catalog lists the older ids as legacy or previous.",
+    "claude": "2026-11-29, Claude CLI 2.1.312: claude-opus-5-5, claude-sonnet-5-5 and claude-fable-5-2 replied and the served id was read from the CLI result (modelUsage); claude-haiku-5-5 was seen through the haiku alias. The pinned frontier-consult agent was spawned once through the Agent tool and its reply was served by claude-fable-5-2 (CLI 2.1.312 also printed an unrecognized_model notice for that id).",
+    "gemini": "Bound by the Architect (D-339) after the PM's four-mode runs of Carbon and Neon; the agy evidence is the logged model selection plus its rejection of a made-up name; receipts are held with the ruling, not in this repository."
+  },
+  "claudeAliases": {
+    "measured": "2026-11-29",
+    "opus": "claude-opus-5-5",
+    "sonnet": "claude-sonnet-5-5",
+    "haiku": "claude-haiku-5-5",
+    "fable": "claude-fable-5-1"
+  },
+  "retired": {
+    "gpt-5.6-sol": "gpt-6.2-sol",
+    "gpt-5.6-terra": "gpt-6.1-terra",
+    "gpt-5.6-luna": "gpt-6-luna",
+    "gpt-6-sol": "gpt-6.2-sol",
+    "gpt-6.1-sol": "gpt-6.2-sol",
+    "gpt-6-astra": "gpt-6.2-astra",
+    "claude-opus-5": "claude-opus-5-5",
+    "claude-sonnet-5": "claude-sonnet-5-5",
+    "claude-sonnet-4-6": "claude-sonnet-5-5",
+    "claude-sonnet-4-5": "claude-sonnet-5-5",
+    "claude-haiku-4-5": "claude-haiku-5-5",
+    "claude-fable-5": "claude-fable-5-2",
+    "claude-fable-5-1": "claude-fable-5-2",
+    "gemini-3.1-pro-high": "gemini-4-neon-high",
+    "Gemini 3.1 Pro (High)": "Gemini 4 Neon (High)",
+    "Gemini 3.1 Pro High": "Gemini 4 Neon (High)",
+    "gemini-3.8-flash-high": "gemini-4-neon-high",
+    "Gemini 3.8 Flash (High)": "Gemini 4 Neon (High)",
+    "Gemini 3.8 Flash High": "Gemini 4 Neon (High)"
+  }
+}

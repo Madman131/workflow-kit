@@ -35,7 +35,7 @@
 // extra steps: the dropped target is exactly the one an attacker puts last.
 
 import path from "node:path";
-import { realpathSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 
 // WHICH TREE AM I GUARDING? The Claude harness sets CLAUDE_PROJECT_DIR; Codex does not set it or
 // anything like it. Getting this wrong is not a cosmetic error — a root that does not match the tree
@@ -76,6 +76,207 @@ export function resolveProjectRoot(input, argv = process.argv.slice(2)) {
 export function resolvePatchBase(input, projectRoot) {
   const cwd = input?.cwd;
   return typeof cwd === "string" && cwd ? path.resolve(cwd) : projectRoot;
+}
+
+// ── WHICH CHECKOUT OWNS A PATH? (v2.48.0) ────────────────────────────────────────────────────────
+// A session's project dir is often the canonical clone while the work happens in a `git worktree` of
+// it, under a declared `worktreeRoots` entry or anywhere else. Judged against the project dir alone
+// such a write is "outside the repo", and a guard that skips what is outside is a FAIL-OPEN in
+// exactly the layout the method prescribes. So ownership is read from the filesystem: no `git`
+// subprocess (a hook must not depend on PATH or on GIT_* variables), and IDENTITY IS dev+inode, so
+// a case or symlink spelling of the same directory cannot dodge a rule.
+function identityOf(p, stat = statSync) {
+  try { const s = stat(p, { bigint: true }); return `${s.dev}:${s.ino}`; } catch { return null; }
+}
+
+// The nearest `.git` at or above `abs`, whatever it is. A `.git` that cannot be examined is still the
+// nearest one (st: null), and it verifies nothing.
+function nearestGit(abs) {
+  for (let top = abs; ; top = path.dirname(top)) {
+    const entry = path.join(top, ".git");
+    try { return { top, entry, st: lstatSync(entry) }; }
+    catch (e) { if (e.code !== "ENOENT" && e.code !== "ENOTDIR") return { top, entry, st: null }; }
+    if (path.dirname(top) === top) return null;
+  }
+}
+
+// The directory a `.git` FILE points at ("gitdir: <path>", relative to the file's directory).
+function gitdirNamedBy(file, top) {
+  try {
+    const m = /^gitdir: ([^\r\n]+?)\s*$/m.exec(readFileSync(file, "utf8"));
+    return m ? realpathSync(path.resolve(realpathSync(top), m[1])) : null;
+  } catch {
+    return null;
+  }
+}
+
+// What the guarded project's repository IS: the identity of its common git directory and of its own
+// `.git` entry. Both are null for a project that is not a git checkout.
+export function repoContext(projectRoot) {
+  const none = { projectRoot, commonId: null, ownEntryId: null };
+  const found = nearestGit(projectRoot);
+  if (!found?.st) return none;
+  let common = found.entry;
+  if (found.st.isFile()) {
+    const gitdir = gitdirNamedBy(found.entry, found.top);
+    if (!gitdir) return none;
+    common = gitdir;
+    try { common = path.resolve(gitdir, readFileSync(path.join(gitdir, "commondir"), "utf8").trim()); } catch { /* a main checkout */ }
+  }
+  return { projectRoot, commonId: identityOf(common), ownEntryId: identityOf(found.entry, lstatSync) };
+}
+
+// Is the checkout holding this `.git` a worktree of the project's repository?
+//   · the project's own checkout, by the identity of its `.git` entry;
+//   · a main checkout: a real `.git` DIRECTORY that IS the common directory;
+//   · a linked worktree, registered BOTH WAYS: `.git` → <common>/worktrees/<name>, whose `gitdir`
+//     file points back at that same `.git`, in that same directory.
+// A forged or copied `.git` file is one-way, so it does not count.
+function isWorktreeOfRepo(found, repo) {
+  if (!found?.st || !repo.commonId) return false;
+  if (identityOf(found.entry, lstatSync) === repo.ownEntryId) return true;
+  if (found.st.isDirectory()) return identityOf(found.entry) === repo.commonId;
+  if (!found.st.isFile()) return false;
+  const gitdir = gitdirNamedBy(found.entry, found.top);
+  if (!gitdir || path.basename(path.dirname(gitdir)) !== "worktrees") return false;
+  if (identityOf(path.dirname(path.dirname(gitdir))) !== repo.commonId) return false;
+  let back;
+  try { back = readFileSync(path.join(gitdir, "gitdir"), "utf8").trim(); } catch { return false; }
+  if (!back) return false;
+  const pointsAt = path.resolve(gitdir, back);
+  return identityOf(pointsAt, lstatSync) === identityOf(found.entry, lstatSync) &&
+    identityOf(path.dirname(pointsAt)) === identityOf(found.top);
+}
+
+// Where `abs` sits under `root`: { base, rel } with `base` the spelling OF THE ROOT inside `abs`, or
+// null when it is not under it. Lexical first, then an inode walk up the ancestors, which sees through
+// case-insensitive and symlinked spellings (and works for a path that does not exist yet).
+function insideOf(root, abs) {
+  const lexical = path.relative(root, abs);
+  if (lexical !== ".." && !lexical.startsWith(`..${path.sep}`) && !path.isAbsolute(lexical)) return { base: root, rel: lexical };
+  const wanted = identityOf(root);
+  if (!wanted) return null;
+  const tail = [];
+  for (let at = abs; ; at = path.dirname(at)) {
+    if (identityOf(at) === wanted) return { base: at, rel: tail.join(path.sep) };
+    if (path.dirname(at) === at) return null;
+    tail.unshift(path.basename(at));
+  }
+}
+
+// Does any existing component of `abs` below `base` turn out to be a symlink? Unreadable ⇒ yes.
+export function crossesSymlink(base, abs) {
+  let current = base;
+  for (const segment of path.relative(base, abs).split(path.sep)) {
+    current = path.join(current, segment);
+    try {
+      const stat = lstatSync(current, { throwIfNoEntry: false });
+      if (!stat) return false;
+      if (stat.isSymbolicLink()) return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+const SYMLINK_HOPS = 40;
+/**
+ * Where a write to `raw` (absolute, NOT normalised) would physically land: symlinks followed one
+ * component at a time, DANGLING ones included, and ".." applied AFTER the link before it, the way
+ * the filesystem does it. { ok: false, why } on a loop or an unreadable component.
+ */
+export function physicalPath(raw) {
+  const queue = raw.split(path.sep);
+  let current = path.parse(raw).root, hops = 0;
+  while (queue.length) {
+    const segment = queue.shift();
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") { current = path.dirname(current); continue; }
+    const next = path.join(current, segment);
+    let stat;
+    try { stat = lstatSync(next); }
+    catch (e) {
+      if (e.code !== "ENOENT" && e.code !== "ENOTDIR") return { ok: false, why: `cannot examine ${next} (${e.code})` };
+      current = next;
+      continue;
+    }
+    if (!stat.isSymbolicLink()) { current = next; continue; }
+    if (++hops > SYMLINK_HOPS) return { ok: false, why: `more than ${SYMLINK_HOPS} symlinks (a loop) at ${next}` };
+    let link;
+    try { link = readlinkSync(next); } catch (e) { return { ok: false, why: `cannot read the link ${next} (${e.code})` }; }
+    if (path.isAbsolute(link)) current = path.parse(link).root;
+    queue.unshift(...link.split(path.sep));
+  }
+  return { ok: true, path: current };
+}
+
+/**
+ * Who guards a write to the absolute path `abs`:
+ *   { kind: "worktree",   root, rel }  a worktree of this repository: guard against THAT checkout
+ *   { kind: "unverified", root, rel }  inside a declared worktreeRoots entry but not such a worktree
+ *   { kind: "project",    root, rel }  inside the project dir (the pre-v2.48 judgement)
+ *   { kind: "outside" }
+ * `root` is spelled as it appears in `abs`, so a symlink check below it means what it says. The
+ * order matters where a declared root sits inside the project dir.
+ */
+export function resolveOwner(repo, abs, declaredRoots = []) {
+  const project = insideOf(repo.projectRoot, abs);
+  const found = nearestGit(abs);
+  // The project's own checkout (the project dir is its top, or sits inside it) keeps the project
+  // dir as its root, so in-project judgements are exactly the old ones.
+  const isOwnCheckout = (top) => project !== null && insideOf(top, repo.projectRoot) !== null;
+  const asProject = () => ({ kind: "project", root: project.base, rel: project.rel });
+  const asWorktree = (top) => (isOwnCheckout(top) ? asProject() : { kind: "worktree", root: top, rel: path.relative(top, abs) });
+
+  // 0. A SYMLINK ESCAPE. When a checkout of ours reaches this path THROUGH a link, that checkout
+  // answers for it (and its symlink rule denies), even though the nearest `.git`, found through the
+  // link, belongs to the destination. Without this a link into another repository reads as outside.
+  const lexical = path.relative(repo.projectRoot, abs);
+  const lexicallyInProject = lexical !== ".." && !lexical.startsWith(`..${path.sep}`) && !path.isAbsolute(lexical);
+  for (let at = found; at; at = path.dirname(at.top) === at.top ? null : nearestGit(path.dirname(at.top))) {
+    if (lexicallyInProject && at.top.length < repo.projectRoot.length) break;   // the project is nearer
+    if (isWorktreeOfRepo(at, repo) && crossesSymlink(at.top, abs)) return asWorktree(at.top);
+  }
+  if (lexicallyInProject && crossesSymlink(repo.projectRoot, abs)) return asProject();
+
+  const verified = found !== null && isWorktreeOfRepo(found, repo);
+  // 2 is read before 1 is granted: a checkout that merely ENCLOSES a declared root (the project's
+  // own, where the root sits inside it) does not make a plain directory under that root a worktree.
+  // Only a checkout AT or BELOW the root does. A root that CONTAINS the project says nothing about
+  // the project's own files.
+  let unverified = null;
+  for (const declared of declaredRoots) {
+    const rootPath = path.resolve(declared);
+    const under = insideOf(rootPath, abs);
+    if (!under || (project !== null && insideOf(rootPath, repo.projectRoot) !== null)) continue;
+    if (verified && insideOf(rootPath, found.top) !== null) continue;
+    unverified = { kind: "unverified", root: under.base, rel: under.rel, declared };
+    break;
+  }
+  if (unverified) return unverified;
+  // 1. A worktree of this repository, wherever it is.
+  if (verified) return asWorktree(found.top);
+  // A nested `.git` that verifies nothing (a submodule, a vendored clone, a planted or broken one)
+  // does not take its files out of the worktree AROUND it, as it never took them out of the project.
+  for (let at = found; at && path.dirname(at.top) !== at.top;) {
+    at = nearestGit(path.dirname(at.top));
+    if (at && isWorktreeOfRepo(at, repo)) return asWorktree(at.top);
+  }
+  // 3 and 4.
+  return project !== null ? asProject() : { kind: "outside" };
+}
+
+/**
+ * The checkout whose declaration speaks for a command run in `cwd`: the worktree of this repository
+ * that physically contains it, else the project dir.
+ */
+export function declarationRootFor(projectRoot, cwd) {
+  if (typeof cwd !== "string" || !cwd || !path.isAbsolute(cwd)) return projectRoot;
+  const landing = physicalPath(cwd);
+  if (!landing.ok) return projectRoot;
+  const owner = resolveOwner(repoContext(projectRoot), landing.path);
+  return owner.kind === "worktree" ? owner.root : projectRoot;
 }
 
 /**

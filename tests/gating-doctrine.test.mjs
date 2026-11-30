@@ -1101,7 +1101,7 @@ test("the shipped gate runner's DEFAULT effort agrees with the matrix it serves"
   // Scoped to the ASSIGNMENT, not to the file: `xhigh` legitimately appears in this script's own
   // documentation of the rare cell, so a whole-file grep would prove a spelling, not the default.
   const sh = raw("scripts/codex-gate.sh");
-  const assign = /^MODEL="[^"]+"; EFFORT="([a-z]+)"/m.exec(sh);
+  const assign = /^MODEL=""; EFFORT="([a-z]+)"/m.exec(sh);
   assert.ok(assign, "the runner still declares its seat default in one place");
   assert.equal(assign[1], "high", "standing effort per core/GATES.md § Model · effort matrix");
 
@@ -1127,7 +1127,9 @@ test("the Gemini runner's CODE-MODE refusal steers a Claude-built change to the 
     assert.match(r.stderr, /CODE MODE is reserved/, "…through the refusal this test is about");
     const line = r.stderr.split("\n").find((l) => /codex-gate\.sh -o OUT/.test(l));
     assert.ok(line, "the refusal still names the Codex command");
-    const [, model, effort] = /^MODEL="([^"]+)"; EFFORT="([a-z]+)"/m.exec(raw("scripts/codex-gate.sh"));
+    const [, effort] = /^MODEL=""; EFFORT="([a-z]+)"/m.exec(raw("scripts/codex-gate.sh"));
+    // v2.48.0: the runner's default model is read from the one model source.
+    const model = JSON.parse(raw("scripts/kit-models.json")).current.codex.standard;
     const flags = /-m (\S+) -e (\S+)/.exec(line);
     assert.ok(flags, "the recommended command binds -m and -e explicitly, as the matrix requires");
     assert.equal(flags[2], effort, `the recommended effort is the runner's standing effort (${effort}), not an exception tier`);

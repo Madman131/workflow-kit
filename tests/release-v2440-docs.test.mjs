@@ -80,7 +80,8 @@ test("no controller or runner code changed: the blobs are the v2.43.0 blobs", ()
   assert.equal(blob("scripts/confirm-repair-brief.mjs"), "279dd2d2fe969131fd9c9f0dbe110c98442f556f");
   // init is compared in history (v2.47.0 edits it on purpose): the v2.46.0 merge still carries the v2.42.0 blob.
   try { assert.equal(execFileSync("git", ["-C", KIT, "rev-parse", "3e4958fe8ee28558adcb0b118c6365f923465729:" + ["bin", "init" + ".mjs"].join("/")], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(), "38d4af1c61077eaff24d4daeb72cd3215e5f97ce"); } catch (e) { if (e.code === "ERR_ASSERTION") throw e; }
-  assert.equal(blob("scripts/codex-gate.sh"), "10b843e0a691577b25dfbde539fd52762a767e50");
+  // codex-gate.sh is compared in history too (v2.48.0 edits its temp templates and default model).
+  try { assert.equal(execFileSync("git", ["-C", KIT, "rev-parse", "38bcd2243eba43c24b74dd22c3e4a98629b28765:scripts/codex-gate.sh"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(), "10b843e0a691577b25dfbde539fd52762a767e50"); } catch (e) { if (e.code === "ERR_ASSERTION") throw e; }
 });
 
 test("budgets were trimmed to fit, never raised", () => {

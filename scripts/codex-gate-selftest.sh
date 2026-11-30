@@ -7,7 +7,7 @@ set -uo pipefail
 HERE="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 GATE="$HERE/codex-gate.sh"
 [ -f "$GATE" ] || { echo "codex-gate-selftest: cannot find $GATE" >&2; exit 2; }
-WORK="$(mktemp -d -t codex-gate-selftest.XXXXXX)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/codex-gate-selftest.XXXXXX")" || { echo "codex-gate-selftest: cannot create a temp dir" >&2; exit 2; }
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/repo" "$WORK/bin"
 printf 'Review the files.\n' > "$WORK/prompt.txt"

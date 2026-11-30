@@ -61,9 +61,10 @@
 #             under their own harness cap (e.g. -t 540 for a 600s cap) so the gate fail-closes cleanly
 #             before the harness SIGKILLs it; deep DETACHED passes may raise it. See core/GATES.md.
 # Examples:
-#   scripts/codex-gate.sh -o /tmp/verdict.txt -f prompt.txt                        # FULL cold pass
-#   scripts/codex-gate.sh -o /tmp/verdict.txt -m gpt-5.6-sol -e max -f prompt.txt  # T3/critical
-#   scripts/codex-gate.sh -o /tmp/r2.txt -C "$PWD" --resume "$(cat /tmp/verdict.txt.thread)" -f delta.txt
+#   scripts/codex-gate.sh -o verdict.txt -m gpt-6.2-sol -e high -f prompt.txt       # FULL cold pass
+#   scripts/codex-gate.sh -o verdict.txt -m gpt-6.2-astra -e xhigh -f prompt.txt    # highest stakes only
+#   scripts/codex-gate.sh -o r2.txt -m gpt-6.2-sol -e high -C "$PWD" --resume "$(cat verdict.txt.thread)" -f delta.txt
+#   Without -m the model is current.codex.standard in scripts/kit-models.json (unreadable ⇒ exit 2).
 #
 # Exit: 0 = a receipt-verified verdict in OUT that ALSO states an explicit GO/NO-GO decision and a claimed
 #   inspected scope; 2 = usage error; 3 = no verdict / receipt missing / verdict-contract unmet (no GO/NO-GO
@@ -84,10 +85,10 @@ GUARD_DIR="$SCRIPT_DIR/codex-gate-guard"
 # they are at the norm — and the same matrix says to pass -m/-e EXPLICITLY rather than inherit a
 # default, precisely so this cannot happen quietly. Found by being bitten: this kit's own release
 # gate was launched on the inherited default and had to be relaunched.
-# The MODEL default is deliberately left as a concrete id: it is what the guarded runner has always
-# invoked, and silently changing which model an adopter's gate seats is a bigger break than the one
-# being fixed. Both are echoed in the banner line below, and a run that did not pass them says so.
-MODEL="gpt-5.6-terra"; EFFORT="high"; MODEL_SET=0; EFFORT_SET=0
+# The MODEL default is not written here: it is read from scripts/kit-models.json, the one place the
+# kit names model ids, so a model move is one edit. Both seat values are echoed in the banner line
+# below, and a run that did not pass them says so.
+MODEL=""; EFFORT="high"; MODEL_SET=0; EFFORT_SET=0
 OUT=""; REPO="$(pwd)"; PROMPT_FILE=""; PROMPT=""; PROMPT_SET=0
 RESUME_ID=""; RESUME_SET=0; SELFTEST=0
 VERDICT_VALUE=""; INSPECTED_SCOPE=""; VERDICT_CONTRACT_ERROR=""
@@ -116,6 +117,14 @@ if [ "$SELFTEST" = "1" ]; then
 fi
 
 [ -n "$OUT" ] || { echo "codex-gate: -o OUT is required" >&2; exit 2; }
+if [ "$MODEL_SET" -eq 0 ]; then
+  # FAIL CLOSED: a gate must never run on a model nobody named.
+  MODEL="$(node -e 'process.stdout.write(String(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).current.codex.standard))' "$SCRIPT_DIR/kit-models.json" 2>/dev/null)" || MODEL=""
+  case "$MODEL" in
+    ''|undefined|null|-*|*[!A-Za-z0-9._-]*)
+      echo "codex-gate: cannot read a default model: $SCRIPT_DIR/kit-models.json must hold a plain model id at current.codex.standard. Fix or restore that file, or pass -m MODEL." >&2; exit 2 ;;
+  esac
+fi
 case "$TIMEOUT" in ''|*[!0-9]*) echo "codex-gate: -t TIMEOUT must be a positive integer of seconds; got '$TIMEOUT'" >&2; exit 2 ;; esac
 [ "$TIMEOUT" -ge 1 ] 2>/dev/null || { echo "codex-gate: -t TIMEOUT must be >= 1 second; got '$TIMEOUT'" >&2; exit 2; }
 # The warm branch cds into $REPO, so a relative -o must be pinned to the invoking cwd first.
@@ -144,12 +153,13 @@ HYGIENE='[cross-family gate] You are the independent CROSS-FAMILY (Codex) review
 RECEIPT="$(openssl rand -hex 8)"
 [ -n "$RECEIPT" ] || { echo "codex-gate: cannot generate the per-round receipt token." >&2; exit 2; }
 
+# The templates name TMPDIR because macOS mktemp ignores it without a path template.
 # Build the full prompt into a private temp file (mode 0600; cleaned up on any exit/signal). Stream
 # the prompt-file rather than slurping it into a shell variable, so large diffs never touch bash memory.
-PROMPT_TMP="$(umask 077; mktemp -t codex-gate.XXXXXX)"
-GUARD_HIT="$(umask 077; mktemp -t codex-gate-hit.XXXXXX)"   # shim appends here if it blocks a `claude`
-JSONL_TMP="$(umask 077; mktemp -t codex-gate-events.XXXXXX)"
-TIMED_OUT="$(umask 077; mktemp -t codex-gate-timeout.XXXXXX)"  # watchdog writes here IFF it fires
+PROMPT_TMP="$(umask 077; mktemp "${TMPDIR:-/tmp}/codex-gate.XXXXXX")"
+GUARD_HIT="$(umask 077; mktemp "${TMPDIR:-/tmp}/codex-gate-hit.XXXXXX")"   # shim appends here if it blocks a `claude`
+JSONL_TMP="$(umask 077; mktemp "${TMPDIR:-/tmp}/codex-gate-events.XXXXXX")"
+TIMED_OUT="$(umask 077; mktemp "${TMPDIR:-/tmp}/codex-gate-timeout.XXXXXX")"  # watchdog writes here IFF it fires
 CODEX_PID=""; WATCHDOG_PID=""
 # Cleanup runs on normal exit AND on any signal. Order matters: retire the watchdog FIRST (so a
 # lingering watchdog can never SIGTERM a since-recycled PID), then TERM any still-live codex process
@@ -333,7 +343,7 @@ else
   if [ -n "$THREAD_ID" ]; then
     printf '%s\n' "$THREAD_ID" > "$OUT.thread"
     echo "codex-gate: FULL pass complete (receipt verified). thread=$THREAD_ID (sidecar: $OUT.thread)" >&2
-    echo "codex-gate: warm delta rounds: scripts/codex-gate.sh -o OUT2 -C REPO --resume $THREAD_ID -f DELTA_PROMPT" >&2
+    echo "codex-gate: warm delta rounds: scripts/codex-gate.sh -o OUT2 -m $MODEL -e $EFFORT -C REPO --resume $THREAD_ID -f DELTA_PROMPT" >&2
   else
     echo "codex-gate: WARNING — thread id not captured; warm resume unavailable for this run (verdict unaffected)." >&2
   fi

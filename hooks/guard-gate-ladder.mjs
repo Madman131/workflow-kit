@@ -9,6 +9,9 @@
 //
 // WHAT IT DOES: on a gate-runner invocation it resolves the DECLARED tier from .claude/task-lane.json
 // (FAIL-CLOSED to T3) and surfaces the ladder that tier owes plus the PM disposition contract.
+// The declaration is that of the worktree of this repository holding the command's cwd (v2.48.0),
+// else the project dir's: a session in the canonical clone that gates from a worktree used to be told
+// "undeclared" about a declared lane.
 //
 // WHAT IT DELIBERATELY DOES NOT DO — it is a SENSOR, NOT AN ACTUATOR (core/OPERATE.md Garden §2:
 // "a check reports / surfaces the cure, never enacts"). It NEVER denies, and it keeps NO durable
@@ -84,7 +87,7 @@ import { fileURLToPath } from "node:url";
 // hand-kept copy. This sensor registers in BOTH lanes (Codex normalizes its shell tool to the name
 // `Bash` and passes `tool_input.command`, so its matcher and its command read work unchanged), and
 // the Codex lane sets no CLAUDE_PROJECT_DIR.
-import { resolveProjectRoot } from "./payload-targets.mjs";
+import { declarationRootFor, resolveProjectRoot } from "./payload-targets.mjs";
 
 const DECLARATION = join(".claude", "task-lane.json");
 const TASK_ID_RE = /^[a-z0-9][a-z0-9-]{2,79}$/;
@@ -290,7 +293,9 @@ process.stdin.on("end", () => {
   if (ev !== null && typeof ev === "object" && ("agent_id" in ev || "agent_type" in ev)) process.exit(0);
 
   const projectRoot = resolveProjectRoot(ev);
-  const { tier, failClosed, taskId, historicalUnproven } = resolveTier(projectRoot, ev?.session_id);
+  let declarationRoot = projectRoot;
+  try { declarationRoot = declarationRootFor(projectRoot, ev?.cwd); } catch { /* a sensor never breaks the tool: the project dir's declaration, as before */ }
+  const { tier, failClosed, taskId, historicalUnproven } = resolveTier(declarationRoot, ev?.session_id);
 
   // Guard (b): PM material goes ONLY to a confirmed PM — a declaration that is valid, current, and
   // bound to THIS session. Any other state (foreign session, undeclared, malformed, stale, missing

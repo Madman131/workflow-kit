@@ -655,9 +655,17 @@ same spirit as the enforcement-asymmetry table:
 
 ### Re-binding a seat is an edit to a `[P]` file — `--force` reverts it, with no `.bak`
 
-The agent `model:` values (`fable`, `opus`) are **Claude-harness aliases, not kit doctrine** — the
-roles they hold are bound per repo in `core/BINDINGS.md` (`{{FRONTIER_MODEL}}`,
-`{{CODEX_FRONTIER_MODEL}}`). An adopter whose harness uses different model names must edit the
+The agent `model:` values are **harness bindings, not kit doctrine** — the roles they hold are bound
+per repo in `core/BINDINGS.md` (`{{FRONTIER_MODEL}}`, `{{CODEX_FRONTIER_MODEL}}`). Each follows the
+newest-model rule (`core/GATES.md` § Model · effort matrix), as measured 2026-11-29 and recorded in
+`scripts/kit-models.json` `claudeAliases`:
+
+- `frontier-consult` **pins the id `claude-fable-5-2`**: the `fable` alias resolved to an older
+  Fable, so the alias would seat a superseded frontier model.
+- `cold-reviewer` **keeps the alias `opus`**: it resolved to `claude-opus-5-5`, the newest Opus.
+  Re-measure at every model move, and pin the id the day the alias lags.
+
+An adopter whose harness uses different model names must edit the
 frontmatter of `.claude/agents/*.md` too, and **that is a local edit to a portable file**: like
 every `[P]` asset — the hooks, `pre-commit`, `core/*.md` — a `--force` re-run overwrites it with
 the kit's version and writes **no backup** (only `[G]` files get a `.bak`). Since `--force` is also
@@ -827,6 +835,21 @@ decide whose live process may be killed); stopping a leftover broker is the Owne
   has no archive tool, and a Claude host without session tools has none either: both REPORT what they would archive, and the step
   says so. The host archives, and only under the Owner's standing yes (an adopter's Owner must grant it).
 
+## The temp wrapper, the temp-path scan and the model source (v2.48.0)
+
+`scripts/kit-test-tmp.mjs` and `scripts/check-temp-paths.mjs` are `[P]` tools that `init` installs; `scripts/kit-models.json` installs
+with the gate runners, which read it. `init` never rewrites your `test` script: wire the wrapper yourself (README, v2.48.0 adopter steps).
+- **Platform.** Both are Node scripts with no dependency. The `mktemp` forms the scan reports were measured on macOS 27; GNU `mktemp`
+  honours `TMPDIR` in more forms, so on Linux a reported form can be harmless there and still wrong on a macOS host. Linux was not
+  exercised. The wrapper's stale sweep needs a numeric user id and does nothing without one.
+- **Worktree ownership** (`hooks/payload-targets.mjs`) reads `.git` entries directly and compares device and inode: no `git` subprocess.
+  It follows relative `gitdir` pointers. `guard-lane-authoring`, `guard-gate-ladder` and `guard-brief-rung` all use it; the sweep-owed
+  and mutation-owed sensors still judge targets against the project dir alone. The repair-controller half of `guard-brief-rung` keeps
+  its own `git` calls.
+- **The `test` wiring** needs a POSIX shell (npm's default on macOS and Linux): the canary reads `$?`. A Windows `cmd` shell was not
+  exercised and would need its own form.
+- **Model ids** are this kit's measurements from one host and two CLI versions (`kit-models.json` `probes`). Probe them on yours.
+
 ## External tool dependencies (only if you use the shipped runners)
 
 The gate runners are optional (`init --with-gate-runners`). They need tools you provide:
@@ -856,7 +879,8 @@ hidden. The stated threat model is **cooperative-but-fallible agents, not intrus
   pointing outside the repo is not caught at write time. Deliberately following a symlink to escape a
   boundary is hostile-evasion, out of the stated model; the every-lane commit floor is the backstop.
   Characterized (not fixed) in `acceptance/plant-the-bug.sh` § F12 so a future hardening flips the
-  assertion visibly.
+  assertion visibly. Since v2.48.0 `guard-lane-authoring.mjs` judges the PHYSICAL path as well as the
+  spelled one, so a gated write through a link into a checkout it owns needs that checkout's declaration.
 - **The cross-repo guard ships scratch roots, and takes more from your config.**
   `guard-cross-repo-writes.mjs` allows writes to the project dir, `~/.claude`, `/tmp` / `/private/tmp`,
   and every ABSOLUTE path in `.claude/kit.config.json` `worktreeRoots` (write it with
@@ -889,7 +913,8 @@ hidden. The stated threat model is **cooperative-but-fallible agents, not intrus
   `sensor-stop-notice` Stop sensor (v2.40.0; blocks once, fails open), `pre-commit`, `check-doc-size.mjs`, `settings.json`, the gate runners, the `commands/*`
   dual-harness assets (`/thread-restart`), the `skills/*` bodies + `skill-shims/*` (`/humanize`,
   `/frontier-review`, `/architect-build`, `/boot`, `/closeout`, `/lane-declare`, `/sweep`, `/orchestrate`,
-  `/grilling`, `/kill-pass`), the `scripts/worktree-census.mjs` and `scripts/token-report.mjs` report tools, the `scripts/archive-plan.mjs` and `scripts/doctor-orphans.mjs` archive-step tools, the
+  `/grilling`, `/kill-pass`), the `scripts/worktree-census.mjs` and `scripts/token-report.mjs` report tools, the `scripts/archive-plan.mjs` and `scripts/doctor-orphans.mjs` archive-step tools, the `scripts/kit-test-tmp.mjs` temp wrapper, the
+  `scripts/check-temp-paths.mjs` scan and `scripts/kit-models.json` (with the gate runners), the
   `agents/*` reviewer seat
   definitions (→ `.claude/agents/`), and `codex/config.toml` (→ `.codex/config.toml`).
 - `[G]` (generated per repo, never copied): `CLAUDE.md`, `AGENTS.md`, `core/BINDINGS.md`,
