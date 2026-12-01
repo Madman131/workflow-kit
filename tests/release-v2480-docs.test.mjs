@@ -19,9 +19,10 @@ test("the v2.48.0 release note is still in the README (the version stamp itself 
 
 test("the kit's own test runs through the wrapper, the suite is test:inner, and the scan is a rung of it", () => {
   const { scripts } = JSON.parse(read("package.json"));
-  assert.equal(scripts.test, 'node scripts/kit-test-tmp.mjs -- node -e "process.exit(7)"; test $? -eq 7 || { echo "kit-test-tmp canary FAILED: the wrapper did not pass exit status 7 through" >&2; exit 1; }; node scripts/kit-test-tmp.mjs -- npm run test:inner --');
+  assert.equal(scripts.test, 'node scripts/kit-test-tmp.mjs -- node -e "process.exit(7)"; test $? -eq 7 || { echo "kit-test-tmp canary FAILED: the wrapper did not pass exit status 7 through" >&2; exit 1; }; exec node scripts/kit-test-tmp.mjs -- npm run test:inner --');
   assert.ok(read("README.md").includes(`"test": ${JSON.stringify(scripts.test)},`), "the README adopter step carries the SAME line, canary included");
-  assert.equal(scripts["test:inner"], "node scripts/run-checks.mjs");
+  // v2.49.0: `exec` hands a pid-directed SIGTERM on, on each shell layer whose last command is a single one.
+  assert.equal(scripts["test:inner"], "exec node scripts/run-checks.mjs");
   assert.equal(scripts["check:temp-paths"], "node scripts/check-temp-paths.mjs");
   assert.match(read("scripts/run-checks.mjs"), /\{ name: "check-temp-paths", argv: \["scripts\/check-temp-paths\.mjs"\] \},/);
 });
@@ -90,6 +91,10 @@ test("the release note says what changed, what did not, the residuals and the ad
   assert.match(n, /the trailing `--` passes `npm test -- <flags>` through to `test:inner`/);
   assert.match(n, /\*\*RENAME `pretest` → `pretest:inner` and `posttest` → `posttest:inner`\.\*\* npm would run `pretest` and `posttest` outside the wrapper; the `:inner` ones run around `test:inner`, inside the wrapper, and `npm test -- <flags>` reaches only the test command/);
   assert.match(n, /Within `test:inner` the flags reach its own last command\./);
+  assert.match(n, /`test:inner` runs the temp-path scan FIRST, then your old test command with `exec` on its LAST command, for example `node scripts\/check-temp-paths\.mjs && exec <old test command>`/);
+  assert.match(n, /put `exec` before its last command only, because nothing after an `exec` runs and the run would still read green/);
+  assert.match(n, /When the old command starts with assignments, write `VAR=x exec cmd`\./);
+  assert.match(n, /A multi-step `test:inner` chain can still orphan earlier steps on a pid-directed SIGTERM\./);
   assert.doesNotMatch(n, /test:pre\b|test:post\b/, "the hand-chained form is gone");
   // R1 accuracy: the scanner header lists several narrowings; the legacy in-project worktree changes owner.
   assert.match(n, /Its header states every rule and each narrowing\./);

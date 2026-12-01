@@ -18,8 +18,8 @@
     "census:worktrees": "node scripts/worktree-census.mjs",
     "sync:orchestrate-user": "node scripts/sync-user-orchestrate-skill.mjs --install",
     "check:temp-paths": "node scripts/check-temp-paths.mjs",
-    "test": "node scripts/kit-test-tmp.mjs -- node -e \"process.exit(7)\"; test $? -eq 7 || { echo \"kit-test-tmp canary FAILED: the wrapper did not pass exit status 7 through\" >&2; exit 1; }; node scripts/kit-test-tmp.mjs -- npm run test:inner --",
-    "test:inner": "node scripts/run-checks.mjs",
+    "test": "node scripts/kit-test-tmp.mjs -- node -e \"process.exit(7)\"; test $? -eq 7 || { echo \"kit-test-tmp canary FAILED: the wrapper did not pass exit status 7 through\" >&2; exit 1; }; exec node scripts/kit-test-tmp.mjs -- npm run test:inner --",
+    "test:inner": "exec node scripts/run-checks.mjs",
     "acceptance": "bash acceptance/plant-the-bug.sh"
   }
 }
