@@ -9,35 +9,32 @@ import { fileURLToPath } from "node:url";
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const flat = (p) => read(p).replace(/\s+/g, " ");
 
-test("OWNER_COMMS rule 10 carries the divider, the four headings, numbering, lettering and the empty case", () => {
+// v2.49.0 re-pin: rule 10 is now the four-part layout (tests/release-v2490-docs.test.mjs pins its parts). What stays pinned here is
+// what v2.46.0 introduced and still holds: the literal one-line divider, the capitals note and the empty-section line.
+test("OWNER_COMMS rule 10 carries the divider, the capitals note and the empty case", () => {
   const raw = read("templates/OWNER_COMMS.md.tmpl"), t = flat("templates/OWNER_COMMS.md.tmpl");
   assert.match(raw, /^ {3}\*{7}INFORMATION FOR \{\{OWNER_NAME\}\}\*{8}$/m, "the literal one-line divider");
   assert.doesNotMatch(raw, /^ *\*{21}$/m, "the retired two-line form is not named in the doctrine");
-  assert.match(t, /^.*10\. \*\*End every stop with the divider\.\*\*/);
+  assert.match(t, /^.*10\. \*\*Lay out every message in four parts\.\*\*/);
   assert.match(t, /the house form writes the name in capitals; the sensor matches the name in any case/);
-  for (const h of ["**Status**", "**What happened**", "**What you need to know**", "**What I need from you**"]) assert.ok(t.includes(h), h);
-  assert.match(t, /\*\*repeated in full, never "as I said above"\*\*/);
-  assert.match(t, /Number every ask 1, 2, 3 across the section/);
-  assert.match(t, /letter the options inside one ask a\), b\), c\)/);
   assert.match(t, /\*\*Nothing needed from you\.\*\*/);
 });
 
 test("OWNER_COMMS reconciles rules 1 and 8 and the header note with rule 10", () => {
   const t = flat("templates/OWNER_COMMS.md.tmpl");
-  assert.match(t, /The answer still leads; rule 10 adds the divider section after it\.\*\*/);
+  assert.match(t, /The answer still leads, in the first bullet below the divider; rule 10 lays out the message\.\*\*/);
   assert.match(t, /brevity below the divider never drops a fact/);
-  assert.match(t, /Under rule 10 the labeled asks and the AUTHORIZATION NEEDED form sit in the divider section, numbered 1, 2, 3/);
-  assert.match(t, /do not repeat the section: write the divider and ONE line, \*\*No change since my last message\.\*\*/);
+  assert.match(t, /write the divider and one line, with no other part: \*\*No change since my last message\.\*\*/);
   assert.doesNotMatch(t, /EVERY later final response ENDS/, "D-267: the repeat clause is gone");
-  assert.match(t, /a turn where nothing changed has that single line as its section \(rule 8\)/);
+  assert.match(t, /A turn with nothing new is the divider and one line \(rule 10\)/);
   assert.match(t, /This is no licence to re-issue tool prompts, retry a rejected transmission or widen an authorization/);
   assert.match(t.replace(/ > /g, " "), /the divider half of rule 10 is checked by that same hook in Claude and by `\.codex\/hooks\/sensor-stop-notice\.mjs` in Codex/);
 });
 
 test("PORTABILITY says what the divider check does, where it is dormant and that it fails open", () => {
   const p = flat("PORTABILITY.md");
-  assert.match(p, /`sensor-stop-notice` \(Stop; blocks ONCE so a PM stop reaches its Architect, an Owner ask stays last and, since v2\.46\.0, an Owner-facing final carries the rule-10 divider\)/);
-  assert.match(p, /\*\*Rule 10, the divider \(v2\.46\.0\), is a third check, and it is presence only\.\*\*/);
+  assert.match(p, /`sensor-stop-notice` \(Stop; blocks ONCE so a PM stop reaches its Architect, an Owner ask reaches the Owner under the rule-10 layout and, since v2\.46\.0, an Owner-facing final carries the rule-10 divider\)/);
+  assert.match(p, /\*\*Rule 10, the divider \(v2\.46\.0\), is a third check, and it is presence only\. Since v2\.49\.0 rule 10 is the whole four-part layout/);
   assert.match(p, /It is dormant without a completed Owner contract and allows on every doubt/);
   assert.match(p, /`--agent` main session sends `agent_type` WITHOUT `agent_id` \(observed\) and is checked/);
   assert.match(p, /skips headless `codex exec` seats/);

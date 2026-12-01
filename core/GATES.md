@@ -424,7 +424,7 @@ its default model from):
 
 ```
 scripts/codex-gate.sh -o OUT [-m MODEL] [-e EFFORT] [-C REPO] [-t SECS] -f PROMPT_FILE            # FULL cold pass
-scripts/codex-gate.sh -o OUT2 -C REPO [-t SECS] --resume "$(cat OUT.thread)" -f DELTA_PROMPT_FILE # WARM delta round
+scripts/codex-gate.sh -o OUT2 -m MODEL -e EFFORT -C REPO [-t SECS] --resume "$(cat OUT.thread)" -f DELTA_PROMPT_FILE # WARM delta round; -m and -e match the cold pass, or an Astra pass resumes as the default model (Sol)
 # deep/long gate — do not block a time-capped foreground call: launch detached, then WAIT ON THE
 # PROCESS (not just the file). (macOS has NO setsid; nohup is portable; an agent may use its own
 # background mechanism.) CRITICAL: the gate FAILS CLOSED (exit 3, OUT absent) on a self-timeout or an

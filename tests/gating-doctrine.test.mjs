@@ -195,9 +195,9 @@ test("remote publication, endpoint, routing, and discovery claims retain one aut
   }
   assert.match(operate, /Owner's explicit.*local\/abandon endpoint.*intentionally retained artifact.*intentionally discarded artifact/i);
   assert.match(orchestrate, /primary clone.*clean, on the target branch.*pure fast-forward.*Owner decision/i);
-  assert.match(orchestrate, /core\/OWNER_COMMS\.md` rule 8, not mirrored here/i);
+  assert.match(orchestrate, /core\/OWNER_COMMS\.md` rules 8 and 10, not mirrored here/i);
   assert.match(portability, /active workhorse PM coordinates, a designated Builder retains raw source/i);
-  assert.match(portability, /rule 8 as the sole source/i);
+  assert.match(portability, /rules 8 and 10 as the sole source/i);
   assert.match(claudeCloseout, /local checkpoint, fresh remote-GO boundary/);
   assert.match(claudeOrchestrate, /active workhorse PM, designated Builder/);
   assert.match(codexCloseout, /safe local closeout and an explicit remote boundary/);

@@ -41,7 +41,7 @@ Every question carries **your recommended answer**, so "your rec" is always a co
 
 Format each round with `/humanize bullet`; `.agents/skills/humanize/SKILL.md` governs it, including
 what the `bullet` argument does. Where `core/OWNER_COMMS.md` is absent the contract is dormant — keep
-the round's shape (answer first, every ask bold and labelled, sets as lists) and say so.
+the round's shape (answer first, every ask bold and numbered, sets as lists) and say so.
 
 Each question reads:
 

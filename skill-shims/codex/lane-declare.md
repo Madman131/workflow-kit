@@ -3,8 +3,9 @@
 Codex-lane entry point to the shared lane-declaration procedure. **Read and follow
 `.agents/skills/lane-declare/SKILL.md`** in the repo you are working in — the single canonical
 body shared with the Claude lane's `/lane-declare`. Do not restate its content here: this file
-exists only so Codex can discover the procedure by name. (For your lane the binding reader is
-`.githooks/pre-commit` — the body says which reader binds which lane.)
+exists only so Codex can discover the procedure by name. (The commit-time reader,
+`.githooks/pre-commit`, binds only where `core.hooksPath` is armed; a fresh clone does not inherit it. The body says
+what each reader binds.)
 
 ## Install note
 Codex reads prompts from your Codex prompts dir (`~/.codex/prompts` by default), which is

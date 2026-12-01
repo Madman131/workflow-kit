@@ -9,16 +9,17 @@ const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => readFileSync(path.join(KIT, rel), "utf8");
 const flat = (rel) => read(rel).replace(/\s+/g, " ");
 
-test("OWNER_COMMS rule 8 names KIT GAP-ACTION NEEDED, its content, and counts it as an outstanding Owner action", () => {
+// v2.49.0 re-pin: only two labels remain, so a kit gap is an ACTION NEEDED ask that still names the gap, its evidence path and the held project action.
+test("OWNER_COMMS rule 8 makes a kit gap an ACTION NEEDED ask, with its content and its forwarding", () => {
   const t = flat("templates/OWNER_COMMS.md.tmpl");
-  assert.match(t, /A defect or missing route in the installed workflow kit goes under `\*\*KIT GAP-ACTION NEEDED:\*\*`: name the gap, its evidence path and the project action it holds, if any\. The Owner forwards it to the Workflow-Kit Architect for remediation\./);
-  // D-267 removed the repeat clause that carried "(a KIT GAP-ACTION NEEDED line is one until the Owner has forwarded it)"; the label text above stays.
-  assert.match(t, /`\*\*ACTION NEEDED:\*\*` \(a step only the Owner can perform, such as running a handed-over command\)/, "the v2.39.2 label text is unchanged");
+  assert.match(t, /A defect or missing route in the installed workflow kit is such a step: name the gap, its evidence path and the project action it holds, if any\. \{\{OWNER_NAME\}\} forwards it to the Workflow-Kit Architect for remediation\./);
+  assert.doesNotMatch(t, /KIT GAP-ACTION NEEDED/, "the v2.41.0 label is retired from the contract");
+  assert.match(t, /`\*\*ACTION NEEDED:\*\*` opens a step they must take themselves/);
 });
 
 test("ROUTING § Authority carries the kit-gap rule, and the orchestrate SKILL gained no words", () => {
   const r = flat("skills/architect-build/ROUTING.md");
-  assert.match(r, /A kit gap is never a project dependency\. Report it once under `KIT GAP-ACTION NEEDED`; never design, build or co-design the kit fix inside a project chip or with a kit thread\. The project continues covered work, holds only the blocked action, or proceeds under an Owner-owned recorded exception\./);
+  assert.match(r, /A kit gap is never a project dependency\. Raise it as one `\*\*ACTION NEEDED:\*\*` ask \(the Owner forwards it to the Workflow-Kit Architect\); an open ask stays listed \(rule 8\); never design, build or co-design the kit fix inside a project chip or with a kit thread\. The project continues covered work, holds only the blocked action, or proceeds under an Owner-owned recorded exception\./);
   assert.ok(r.indexOf("A kit gap is never a project dependency") > r.indexOf("## Authority"), "the rule sits under § Authority");
   assert.ok(!/KIT GAP/.test(read("skills/orchestrate/SKILL.md")), "no kit-gap text was added to the SKILL (its word budget is spent)");
 });
@@ -34,8 +35,10 @@ test("WORKFLOW carries the Owner replacement-design route at the reserved-paths 
 
 test("the stop sensor recognises the label and its forced reply names it", () => {
   const h = read("hooks/sensor-stop-notice.mjs");
+  // The regex is unchanged since v2.41.0 (v2.49.0 changed only the forced reply's words): it still accepts the older labels.
   assert.match(h, /AUTHORIZATION NEEDED\|DECISION NEEDED\|KIT GAP-ACTION NEEDED\|ACTION NEEDED\|QUESTION/);
-  assert.match(h, /\*\*QUESTION:\*\*, \*\*KIT GAP-ACTION NEEDED:\*\* or \*\*AUTHORIZATION NEEDED\*\*/);
+  assert.match(h, /the async-ask reason clears with a bold question under `## Needs you` \(its bold text holds a \\"\?\\"; \\"Nothing needed from you\\" does not count\) or a line opening with a rule-8 label; the earlier-ask reason clears with the Owner divider \(rule 10\)/);
+  assert.doesNotMatch(h, /\*\*QUESTION:\*\*, \*\*KIT GAP-ACTION NEEDED:\*\* or \*\*AUTHORIZATION NEEDED\*\*/, "the forced reply no longer teaches the retired labels");
 });
 
 test("the README note names the changes, the new tests and the upgrade steps", () => {

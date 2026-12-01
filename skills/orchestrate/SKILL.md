@@ -39,12 +39,12 @@ evidence. PM proceeds on covered work and returns safeguards, never silently dec
 exact evidence for Principal-supported-method diagnosis; a valid ordinary retry proceeds, otherwise an unresolved reserved
 exception reaches Owner once through Principal. Owner alone decides push/deploy/publication GO, irreversible or live acts, money/new spend, credentials/access, and a change of direction or scope; the Principal decides the rest (waivers, max/ultra, second frontier firing, caps, terminal exceptions). A chip routes
 those calls through PM using `CONSULT:` or `RULING NEEDED:`; the
-Owner-facing labels and form are governed solely by `core/OWNER_COMMS.md` rule 8, not mirrored here.
+Owner-facing asks and layout are governed solely by `core/OWNER_COMMS.md` rules 8 and 10, not mirrored here.
 An unsure consult never times out, waiting rather than becoming authority. **Never end a turn on a
 consult or a wait:** send it, name what you do meanwhile, and do it. **No silent stop:** a PM ending a turn with work owed first sends its Architect `STOP:` reason, next
 action, who must act (Claude backstop: Architect's one-shot idle subscription); an Owner pause gets one
-notice, then quiet. An Owner ask goes in the final message under its rule-8 label, never only an async
-question tool, and is re-listed only when something changed (rule 8). Review availability, ask routing:
+notice, then quiet. An Owner ask goes in the final message's `## Needs you` (rules 8, 10), never only an async
+question tool. Review availability, ask routing:
 `core/REVIEW.md` § External gate; authority unchanged.
 
 ## Standing duties

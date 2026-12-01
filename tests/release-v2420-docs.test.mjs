@@ -20,7 +20,7 @@ test("CHIP_BRIEF § 5 carries the gating budget: precommit, stakes, 2x trip wire
   assert.match(g, /Past 2× the planned rounds or seat-runs, whichever first, the PM stops and the Principal decides, never another repair round, answering in order, recording each:/);
   const order = ["(1) RULE #1", "(2) Root cause", "(3) KISS", "(4) Zoom Out"].map((t) => g.indexOf(t));
   assert.ok(order.every((n) => n >= 0) && order.every((n, k) => k === 0 || n > order[k - 1]), "the four questions appear in the fixed order");
-  assert.match(g, /whole not worth its cost ⇒ Owner DECISION NEEDED\./);
+  assert.match(g, /whole not worth its cost ⇒ an Owner ask\./);
   assert.match(g, /\*\*No scheduled check-ins;\*\* speak when something changes\./);
 });
 
@@ -40,7 +40,7 @@ test("the Codex and Claude entry templates carry the twin, and no longer call ev
     const t = flat(rel);
     assert.match(t, /## Gating budget and check-ins/, rel);
     assert.match(t, /the brief precommits seats, rounds and the STAKES; past 2× its rounds or seat-runs, whichever first, the PM stops and the Principal runs RULE #1 → root cause → KISS → Zoom Out, recording each answer, never another repair round\./, rel);
-    assert.match(t, /No scheduled check-ins; a heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 8\./, rel);
+    assert.match(t, /No scheduled check-ins; a heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 10\./, rel);
     assert.match(t, /`\.agents\/skills\/orchestrate\/CHIP_BRIEF\.md` § 5/, rel);
     assert.ok(!/both Stop sensors remain Claude-only|the two Stop sensors \(Owner-comms, token ledger\) are Claude-lane only/.test(t), `${rel} lost the stale all-Stop-sensors-are-Claude-only claim`);
   }

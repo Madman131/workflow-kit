@@ -8,10 +8,8 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const flat = (p) => read(p).replace(/\s+/g, " ");
 const section = (from, to) => { const r = flat("README.md"); return r.slice(r.indexOf(from), r.indexOf(to)); };
 
-test("version is 2.48.1 everywhere", () => {
-  assert.equal(read("VERSION").trim(), "2.48.1");
-  assert.equal(JSON.parse(read("package.json")).version, "2.48.1");
-  assert.match(read("README.md"), /^# workflow-kit — v2\.48\.1$/m);
+test("the v2.48.1 release note is still in the README (the version stamp itself moves with each release; v2.49.0 pins the current one)", () => {
+  assert.match(read("README.md"), /^## What's new in v2\.48\.1 /m);
 });
 
 test("the release note says what was wrong, the fix, what did not change, the residual and the adopter steps", () => {
