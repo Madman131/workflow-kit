@@ -16,13 +16,19 @@
 // declaration is ledgered for the Owner's spot-check. That is the `exempt` route's shape, and it
 // carries the same honesty: a wrong classification is VISIBLE in the ledger, not proven false here.
 //
-// WHICH CHECKOUT (v2.48.0): each write target is placed by the SAME resolver the lane guard uses
-// (payload-targets.mjs resolveOwner). A brief written into a `git worktree` of this repository, from
-// any project dir, is judged against THAT worktree's sidecar, task-lane and ledger, and its repair
-// source writes are admission-checked there. A brief under a declared `worktreeRoots` entry that is
-// not such a worktree still OWES the rung: it is judged against the project's sidecar and ledger,
-// with `target` the absolute path. Before this, both read as "outside the repo" and owed nothing.
-// A nonce is spent per checkout ledger: a sidecar copied into two worktrees is one ritual per ledger.
+// WHICH CHECKOUT (v2.48.0; brief placement corrected in v2.48.1): each write target is placed by the
+// SAME resolver the lane guard uses (payload-targets.mjs resolveOwner). Two obligations, two places:
+//   · THE RUNG IS THE DISPATCHER'S. A brief is judged against the WRITER's root (the project dir): its
+//     sidecar, task-lane, controller switch, ledger and nonce. In the project's own checkout `target` is
+//     repo-relative; anywhere else the repository owns (another `git worktree` of it, or a directory
+//     under a declared `worktreeRoots` entry that is not one) it is the ABSOLUTE path. What counts as a
+//     brief is still read where it lands: its path in that worktree, both configs' brief directories.
+//   · SOURCE-WRITE ADMISSION IS THE OWNER'S: with the repair controller on, a source write in a
+//     worktree is checked against THAT worktree's task-lane and brief bytes. The controller is off for
+//     it only when the project AND that worktree both say so.
+// v2.48.0 judged a worktree's brief with the owner too, so a dispatcher needed a sidecar INSIDE the
+// worker's declared lane, a write guard-lane-authoring denies (session-mismatch).
+// A nonce is spent in the writer's ledger: a second project dir is a second ledger.
 //
 // HONEST LIMITS — these are the control's, disclosed as part of it, and they do not soften with use:
 //   · It proves a session- and dispatch-bound RECORD of checks EXISTS — not that the commands were
@@ -283,7 +289,7 @@ function ownerLocator({ root, patchBase, declaredRoots }) {
       const text = String(target);
       const landing = physicalPath(path.isAbsolute(text) ? text : `${patchBase}${path.sep}${text}`);
       const owner = landing.ok ? resolveOwner(repo, landing.path, declaredRoots) : null;
-      if (owner?.kind === "worktree") return { kind: "worktree", at: owner.root, rel: posix(owner.rel) };
+      if (owner?.kind === "worktree") return { kind: "worktree", at: owner.root, rel: posix(owner.rel), abs: landing.path };
       if (owner?.kind === "unverified") return { kind: "unverified", at: root, rel: landing.path, within: posix(owner.rel) };
     } catch {
       // A crashed PreToolUse hook does not block: an unplaceable target is judged, never skipped.
@@ -293,11 +299,23 @@ function ownerLocator({ root, patchBase, declaredRoots }) {
   };
 }
 
+// Where a BRIEF's rung is judged. The rung is the dispatcher's obligation, so a brief in another
+// worktree is judged as an unverified place already is: against the writer's root, named by its
+// absolute path. Source writes are never passed through here.
+function dispatcherPlace(place, root) {
+  return place.kind === "worktree" ? { kind: "other-worktree", at: root, rel: place.abs, worktree: place.at } : place;
+}
+
 // What a deny adds so the author fixes the right checkout's files.
 function placeNote(place, root) {
   if (place?.kind === "worktree") {
-    return ` The target is in the worktree ${place.at} of this repository, so THAT worktree's files apply, not ${root}'s: ` +
-      `${path.join(place.at, SIDECAR)}, ${path.join(place.at, TASK_LANE)} and ${path.join(place.at, LEDGER)}.`;
+    return ` The target is in the worktree ${place.at} of this repository, so source-write admission reads THAT worktree's ` +
+      `${path.join(place.at, TASK_LANE)}, not ${root}'s.`;
+  }
+  if (place?.kind === "other-worktree") {
+    return ` The target is in the worktree ${place.worktree} of this repository. The rung is the dispatcher's, so this brief is ` +
+      `judged against this session's project, not that worktree: ${path.join(root, SIDECAR)}, ${path.join(root, TASK_LANE)} ` +
+      `and ${path.join(root, LEDGER)}, with \`target\` the absolute path ${place.rel}.`;
   }
   if (place?.kind === "unverified") {
     return ` The target is under a declared worktreeRoots entry but not in a verified worktree of this repository, so it is ` +
@@ -668,15 +686,15 @@ export function main({ stdin = process.stdin, cwd = process.cwd(), emit = emitDe
           // write outside the shipped instruction roots is treated as POSSIBLY a brief and denied.
           // Loud and over-broad is the correct direction here, and the remediation names the file.
           if (mayBeBrief(place)) {
-            emit(denyReason("kit-config-malformed", { dispatch: { kind: "brief", target: place.rel }, config: governing }) +
+            emit(denyReason("kit-config-malformed", { dispatch: { kind: "brief", target: dispatcherPlace(place, root).rel }, config: governing }) +
               (place.kind === "project" ? "" : ` The malformed file is ${path.join(governing.configRoot ?? root, KIT_CONFIG)}.`));
             return exit(0);
           }
           if (isSource) sourceTargets.push(place);
         } else if (isBriefAt(place, governing.briefPathDirs)) {
-          // One rung per brief PER CHECKOUT.
-          const key = `${place.at}\n${place.rel}`;
-          if (!seen.has(key)) { seen.add(key); dispatches.push({ kind: "brief", target: place.rel, place }); }
+          // One rung per brief. Its target is repo-relative in the project and absolute anywhere else.
+          const brief = dispatcherPlace(place, root);
+          if (!seen.has(brief.rel)) { seen.add(brief.rel); dispatches.push({ kind: "brief", target: brief.rel, place: brief }); }
         } else if (isSource) {
           sourceTargets.push(place);
         }
@@ -687,7 +705,8 @@ export function main({ stdin = process.stdin, cwd = process.cwd(), emit = emitDe
     // ledger to preserve): no ledger is read,
     // the controller has an empty history, and no source write is admission-checked. A malformed config
     // (`config.ok` false) never reaches this branch, so it keeps the controller ON. Every other check
-    // below is unchanged. For a worktree it is off only when the project AND that worktree both say so.
+    // below is unchanged. For a worktree's SOURCE writes it is off only when the project AND that worktree
+    // both say so; a dispatch reads only the writer's switch.
     const offUnder = (c, at) => c.ok && !c.repairController &&
       (c.repairControllerSet || !ledgerKeepsControllerOn(at));
     // Everything a verdict reads belongs to ONE checkout, and is read once per call.
@@ -781,7 +800,7 @@ export function main({ stdin = process.stdin, cwd = process.cwd(), emit = emitDe
     // against an empty history rather than denying on a ledger that cannot exist in view. Repair
     // declarations still refuse (they bind ledger events that are absent).
     const verdicts = dispatches.map((d) => {
-      const at = d.place?.at ?? root;
+      const at = d.place?.at ?? root;   // the writer's root for every dispatch (see dispatcherPlace)
       const checkout = checkoutAt(at);
       const { controller } = checkout;
       const noSubject = controller.state === "repair-ledger-no-subject";

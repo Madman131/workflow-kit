@@ -115,7 +115,7 @@ test("(e) the README note says what changed, the measured leak, the residuals an
   assert.match(n, /\*\*Adopters\.\*\* Byte-copy `scripts\/doctor-orphans\.mjs`, `scripts\/archive-plan\.mjs`, `skills\/closeout\/SKILL\.md`, `skills\/closeout\/ARCHIVE\.md`, `core\/MULTI_AGENT\.md` and `core\/GATES\.md`/);
 });
 
-test("the v2.47.0 release note is still in the README (the version stamp itself moves with each release; v2.48.0 pins the current one)", () => {
+test("the v2.47.0 release note is still in the README (the version stamp itself moves with each release; the newest release test pins the current one)", () => {
   assert.match(read("README.md"), /^## What's new in v2\.47\.0 /m);
 });
 

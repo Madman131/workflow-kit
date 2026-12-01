@@ -846,6 +846,9 @@ with the gate runners, which read it. `init` never rewrites your `test` script: 
   It follows relative `gitdir` pointers. `guard-lane-authoring`, `guard-gate-ladder` and `guard-brief-rung` all use it; the sweep-owed
   and mutation-owed sensors still judge targets against the project dir alone. The repair-controller half of `guard-brief-rung` keeps
   its own `git` calls.
+- **A brief's rung is the dispatcher's (v2.48.1).** `guard-brief-rung` reads what is a brief, and which checkout admits a source
+  write, where the target lands. The rung itself (sidecar, task-lane, ledger, nonce, controller switch) is the project dir's; a brief
+  anywhere else the repository owns names its absolute path as `target`.
 - **The `test` wiring** needs a POSIX shell (npm's default on macOS and Linux): the canary reads `$?`. A Windows `cmd` shell was not
   exercised and would need its own form.
 - **Model ids** are this kit's measurements from one host and two CLI versions (`kit-models.json` `probes`). Probe them on yours.

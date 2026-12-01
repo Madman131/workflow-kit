@@ -615,7 +615,8 @@ touch "$OUTSIDE/evil.md" && [ -f "$OUTSIDE/evil.md" ] && ok "WITHOUT: unguarded 
 # The scratch root is one of the guard's ALLOWED roots, so when WORK sits under it (TMPDIR unset) the
 # deny probe names a path outside every root instead; the guard decides on the path alone.
 DENIED_TARGET="$OUTSIDE/evil.md"
-case "$(cd "$OUTSIDE" && pwd -P)" in /private/tmp/*|/tmp/*) DENIED_TARGET="/kit-acceptance-outside-every-root/evil.md" ;; esac
+WORK_IN_SCRATCH=""
+case "$(cd "$OUTSIDE" && pwd -P)" in /private/tmp/*|/tmp/*) DENIED_TARGET="/kit-acceptance-outside-every-root/evil.md"; WORK_IN_SCRATCH=yes ;; esac
 assert_eq deny  "$(guard_decision "$H_XREPO" '{"tool_input":{"file_path":"'"$DENIED_TARGET"'"}}' "$ADOPTER")" "WITH: out-of-repo write is BLOCKED"
 assert_eq allow "$(guard_decision "$H_XREPO" '{"tool_input":{"file_path":"src/legit.mjs"}}' "$ADOPTER")" "WITH: in-repo write is permitted (no over-block)"
 
@@ -911,6 +912,68 @@ git -C "$ADOPTER" reset -q authz.rego 2>/dev/null; rm -f "$ADOPTER/authz.rego"
 printf '{"mode":"lane","sessionId":"%s","taskId":"accept","allowedFiles":["authz.rego"]}\n' "$SID" > "$DECL"
 assert_eq allow "$(guard_decision "$H_LANE" '{"session_id":"'"$SID"'","tool_input":{"file_path":"authz.rego"}}' "$ADOPTER")" "DEFERRED(documented): on an UNGATED root path the write-tripwire never reads the declaration (a lane declaration is not refused there) — the commit floor above is the backstop"
 rm -f "$DECL"
+
+echo
+echo "(worktree brief, v2.48.1) a PM in the primary clone dispatches a brief into a worktree another session holds"
+H_RUNG="$ADOPTER/.claude/hooks/guard-brief-rung.mjs"
+git -C "$ADOPTER" commit -q --allow-empty --no-verify -m "worktree base" && git -C "$ADOPTER" worktree add -q -b builder-lane "$WORK/builder-lane" || bad "could not create the Builder's worktree"
+# The physical spelling: it is what the rung names as the brief's target.
+LANE="$(cd "$WORK/builder-lane" && pwd -P)"
+mkdir -p "$LANE/.claude"
+printf '{"mode":"in-thread","sessionId":"builder-session","taskId":"builder-task","tier":"T2"}\n' > "$LANE/.claude/task-lane.json"
+printf '{"mode":"in-thread","sessionId":"%s","taskId":"accept","tier":"T2"}\n' "$SID" > "$DECL"
+rm -f "$ADOPTER/.claude/brief-rung.json"
+pm_write() { printf '{"session_id":"%s","tool_name":"Write","tool_input":{"file_path":"%s"}}' "$SID" "$1"; }
+BRIEF="$LANE/briefs/chip.md"
+assert_eq deny  "$(guard_decision "$H_LANE" "$(pm_write "$LANE/.claude/brief-rung.json")" "$ADOPTER")" "lane guard: the PM may NOT write a sidecar inside the Builder's lane"
+assert_eq deny  "$(guard_decision "$H_RUNG" "$(pm_write "$BRIEF")" "$ADOPTER")" "brief rung: with no sidecar of the PM's own, the brief is BLOCKED"
+assert_eq allow "$(guard_decision "$H_LANE" "$(pm_write "$ADOPTER/.claude/brief-rung.json")" "$ADOPTER")" "lane guard: the PM writes its OWN sidecar"
+assert_eq allow "$(guard_decision "$H_RUNG" "$(pm_write "$ADOPTER/.claude/brief-rung.json")" "$ADOPTER")" "brief rung: the PM writes its OWN sidecar"
+printf '{"sessionId":"%s","target":"%s","nonce":"accept-pm-1","dispatch_kind":"build","task_id":"accept","checks":[{"command":"c","output":"o"}]}\n' "$SID" "$BRIEF" > "$ADOPTER/.claude/brief-rung.json"
+lane_state() { find "$LANE/.claude" -type f -exec cksum {} + | LC_ALL=C sort | cksum; }
+LANE_BEFORE="$(lane_state)"
+assert_eq allow "$(guard_decision "$H_LANE" "$(pm_write "$BRIEF")" "$ADOPTER")" "lane guard: the brief itself is permitted"
+assert_eq allow "$(guard_decision "$H_RUNG" "$(pm_write "$BRIEF")" "$ADOPTER")" "brief rung: the PM's own sidecar PERMITS the brief (absolute target)"
+assert_eq "$LANE_BEFORE" "$(lane_state)" "the permitted brief left the Builder's .claude/ untouched (no ledger row, no nonce)"
+assert_eq deny  "$(guard_decision "$H_RUNG" "$(pm_write "$BRIEF")" "$ADOPTER")" "brief rung: the same ritual does not dispatch twice"
+rm -f "$ADOPTER/.claude/brief-rung.json" "$DECL"
+git -C "$ADOPTER" worktree remove --force "$WORK/builder-lane"
+
+echo
+echo "(worktree brief, v2.48.1) the dispatcher path through ALL THREE registered write guards"
+assert_eq "guard-cross-repo-writes guard-lane-authoring guard-brief-rung " \
+  "$(node -e 'const s = require(process.argv[1]); for (const h of s.hooks.PreToolUse.find((g) => g.matcher.startsWith("Write|")).hooks) { const m = /\/(guard-[\w-]+)\.mjs/.exec(h.command); if (m) process.stdout.write(m[1] + " "); }' "$ADOPTER/.claude/settings.json")" \
+  "these are every guard the adopter registers on a write"
+git -C "$ADOPTER" worktree add -q -b under-lane "$WORK/dispatch-roots/under-lane" && git -C "$ADOPTER" worktree add -q -b far-lane "$WORK/dispatch-far/far-lane" || bad "could not create the destination worktrees"
+UNDER_ROOT="$(cd "$WORK/dispatch-roots" && pwd -P)"; FAR_ROOT="$(cd "$WORK/dispatch-far" && pwd -P)"
+UNDER_BRIEF="$UNDER_ROOT/under-lane/briefs/chip.md"; FAR_BRIEF="$FAR_ROOT/far-lane/briefs/chip.md"
+# guard-cross-repo-writes reads the path alone and always allows the scratch roots. When the scratch
+# directory sits under one, it is shown a stand-in outside every root; the other two judge the real file.
+SEEN_ROOT="$FAR_ROOT"
+if [ -n "$WORK_IN_SCRATCH" ]; then SEEN_ROOT="/kit-acceptance-outside-every-root"; fi
+SEEN_BRIEF="$SEEN_ROOT/far-lane/briefs/chip.md"
+cp "$ADOPTER/.claude/kit.config.json" "$WORK/kit.config.before-dispatch"
+declare_roots() { node -e 'const fs = require("fs"); const [file, ...roots] = process.argv.slice(1); fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), worktreeRoots: roots }) + "\n");' "$ADOPTER/.claude/kit.config.json" "$@"; }
+declare_roots "$UNDER_ROOT"
+printf '{"mode":"in-thread","sessionId":"%s","taskId":"accept","tier":"T2"}\n' "$SID" > "$DECL"
+pm_sidecar() { printf '{"sessionId":"%s","target":"%s","nonce":"%s","dispatch_kind":"build","task_id":"accept","checks":[{"command":"c","output":"o"}]}\n' "$SID" "$1" "$2" > "$ADOPTER/.claude/brief-rung.json"; }
+# "<cross-repo> <lane> <rung>" for one Write. $2 is the path the cross-repo guard is shown.
+three() { echo "$(guard_decision "$H_XREPO" "$(pm_write "${2:-$1}")" "$ADOPTER") $(guard_decision "$H_LANE" "$(pm_write "$1")" "$ADOPTER") $(guard_decision "$H_RUNG" "$(pm_write "$1")" "$ADOPTER")"; }
+OWN="$ADOPTER/.claude/brief-rung.json"
+pm_sidecar "$UNDER_BRIEF" accept-under-1
+assert_eq "allow allow allow" "$(three "$OWN")" "under a declared root: all three pass the PM's own sidecar"
+assert_eq "allow allow allow" "$(three "$UNDER_BRIEF")" "under a declared root: all three pass the brief"
+pm_sidecar "$FAR_BRIEF" accept-far-1
+assert_eq "allow allow allow" "$(three "$OWN")" "outside every root: all three still pass the PM's own sidecar"
+assert_eq "deny allow allow" "$(three "$FAR_BRIEF" "$SEEN_BRIEF")" "outside every root: guard-cross-repo-writes alone BLOCKS the brief"
+if guard_output "$H_XREPO" "$(pm_write "$SEEN_BRIEF")" "$ADOPTER" | grep -qF 'declare the root in `.claude/kit.config.json` `worktreeRoots` (`init --worktree-roots <abs>`) when it is a worktree of THIS repo'; then ok "its message names the cure: declare the root in worktreeRoots"; else bad "the cross-repo deny must name the worktreeRoots cure"; fi
+declare_roots "$UNDER_ROOT" "$SEEN_ROOT"
+pm_sidecar "$FAR_BRIEF" accept-far-2
+assert_eq "allow allow allow" "$(three "$FAR_BRIEF" "$SEEN_BRIEF")" "the cure followed (root declared): all three pass the same brief"
+cp "$WORK/kit.config.before-dispatch" "$ADOPTER/.claude/kit.config.json"
+rm -f "$ADOPTER/.claude/brief-rung.json" "$DECL"
+git -C "$ADOPTER" worktree remove --force "$WORK/dispatch-roots/under-lane"
+git -C "$ADOPTER" worktree remove --force "$WORK/dispatch-far/far-lane"
 
 echo
 if [ "$FAILURES" -eq 0 ]; then

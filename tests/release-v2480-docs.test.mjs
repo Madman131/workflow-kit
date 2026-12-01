@@ -13,10 +13,8 @@ const flat = (p) => read(p).replace(/\s+/g, " ");
 const words = (p) => read(p).split(/\s+/).filter(Boolean).length;
 const note = () => { const r = flat("README.md"); return r.slice(r.indexOf("## What's new in v2.48.0"), r.indexOf("## What's new in v2.47.0")); };
 
-test("version is 2.48.0 everywhere", () => {
-  assert.equal(read("VERSION").trim(), "2.48.0");
-  assert.equal(JSON.parse(read("package.json")).version, "2.48.0");
-  assert.match(read("README.md"), /^# workflow-kit — v2\.48\.0$/m);
+test("the v2.48.0 release note is still in the README (the version stamp itself moves with each release; v2.48.1 pins the current one)", () => {
+  assert.match(read("README.md"), /^## What's new in v2\.48\.0 /m);
 });
 
 test("the kit's own test runs through the wrapper, the suite is test:inner, and the scan is a rung of it", () => {
