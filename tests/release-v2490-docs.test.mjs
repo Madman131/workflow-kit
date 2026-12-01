@@ -42,6 +42,21 @@ test("rule 10 is the four-part layout, in order, each part once, with every poin
   for (const gone of ["**Status**", "What happened**", "What you need to know", "What I need from you", "End every stop with the divider"]) assert.ok(!t.includes(gone), `the four headings are gone: ${gone}`);
 });
 
+test("rule 1, rule 8 and the header agree with rule 10 on a short answer, a quiet turn and what the sensors read", () => {
+  const t = flat(TMPL);
+  assert.match(t, /A yes\/no question gets a line or two as its answer, never an inventory: that is the length of the answer inside the summary \(rule 10\), and rule 10's four parts still frame it\./);
+  assert.doesNotMatch(t, /a line or two and a stop/);
+  assert.match(t, /A turn with nothing new is the divider and one line \(rule 10\)\./);
+  assert.doesNotMatch(t, /stays silent where the host allows it|heartbeat turn/, "a turn with nothing new is never silent");
+  assert.match(t, /in Codex, after an unanswered async ask, trigger \(b\) looks under `## Needs you` for a bold question or a rule-8 label/);
+  assert.match(flat("PORTABILITY.md"), /in Codex trigger \(b\) also reads `## Needs you` after an unanswered async ask \(a bold question or a rule-8 label\)/);
+  const g = read("hooks/guard-owner-comms.mjs");
+  assert.match(g, /a yes\/no question gets a line or two as its answer inside the summary \(rule 10's four parts still frame it\), never an inventory/);
+  assert.doesNotMatch(g, /a line or two and a stop, never an inventory/);
+  assert.match(flat("skill-shims/codex/lane-declare.md"), /binds only where `core\.hooksPath` is armed; a fresh clone does not inherit it/);
+  assert.doesNotMatch(flat("skill-shims/codex/lane-declare.md"), /always binds/);
+});
+
 test("rule 8 is the ask rule: one ask, permanent numbers, one wording, two labels, and what it kept", () => {
   const t = flat(TMPL), r8 = t.slice(t.indexOf("8. **Questions and recommendations never blend in"), t.indexOf("9. **A wall of text"));
   for (const phrase of [
@@ -59,7 +74,7 @@ test("rule 8 is the ask rule: one ask, permanent numbers, one wording, two label
   ]) assert.ok(r8.includes(phrase), phrase);
   for (const gone of ["**QUESTION:**", "**RECOMMENDATION:**", "**DECISION NEEDED:**", "KIT GAP-ACTION NEEDED", "Re-list an open ask only when something changed", "&lt;"]) assert.ok(!t.includes(gone), `retired: ${gone}`);
   assert.match(t, /The answer still leads, in the first bullet below the divider; rule 10 lays out the message\./);
-  assert.match(t, /No runtime sensor evaluates a message against rule 9, or against any part of rule 10 but the divider's presence\./);
+  assert.match(t, /No runtime sensor evaluates a message against rule 9, or against rule 10 beyond the divider's presence and one more read:/);
 });
 
 test("the portable skills point at rules 8 and 10 and restate neither", () => {
@@ -129,6 +144,9 @@ test("the release note says what changed, what did not, the residuals and the ad
     /for `lane-declare`, also its Claude shim and its Codex prompt/,
     /ONLY where Codex hooks are registered .* on a Claude-only install it reports NOT INSTALLED and exits 2, so do not run it there/,
     /which now contradicts the new rules 8 and 10/,
+    /`npm run sync:orchestrate-user` is the kit's own script, so run it in a workflow-kit checkout, not in an adopter/,
+    /`~\/\.agents\/skills\/orchestrate\/` and `~\/\.claude\/skills\/orchestrate\/`/,
+    /The divider's presence is checked in both lanes, and in Codex trigger \(b\) also reads `## Needs you` after an unanswered async ask/,
     /\*\*Not changed\.\*\*/,
     /\*\*Residuals\.\*\*/,
     /Byte-copy `hooks\/guard-owner-comms\.mjs` and `hooks\/sensor-stop-notice\.mjs` into BOTH `\.claude\/hooks\/` and `\.codex\/hooks\/`\. These two are the only hooks that changed since v2\.48\.1/,
@@ -155,5 +173,8 @@ test("the exec rules in the README are true: `! exec` and an EXIT trap turn a re
     assert.deepEqual([trap(ok).status, /CLEANUP/.test(trap(ok).stdout)], [9, true], `${sh}: a plain last command runs the trap, which fails the run`);
     assert.deepEqual([trap(`exec ${ok}`).status, /CLEANUP/.test(trap(`exec ${ok}`).stdout)], [0, false], `${sh}: exec skips the trap and the run reads green`);
     assert.notEqual(run("exec for f in a; do :; done").status, 0, `${sh}: exec before a loop is a syntax error`);
+    // A shell function that wraps the program: plain, the function runs (status 7); with exec the external program runs and the function is skipped.
+    const fn = (last) => run(`node() { command node -e 0; return 7; }; ${last}`).status;
+    assert.deepEqual([fn("node -e 0"), fn("exec node -e 0")], [7, 0], `${sh}: exec skips a shell function of the same name`);
   }
 });

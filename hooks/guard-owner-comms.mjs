@@ -430,7 +430,7 @@ function main(raw) {
     if (isShortQuestion && !wantsDetail && aWords > OVER_ANSWER_WORDS) {
       reasons.push(
         `SIZE MISMATCH: ${contract.ownerName} asked ${qWords} words ("${lastUser.replace(/\s+/g, " ").slice(0, 70)}") and you answered with ~${aWords} words of prose. ` +
-        `Rule 1: a yes/no question gets a line or two and a stop, never an inventory. OFFER the detail, do not deliver it unasked.`);
+        `Rule 1: a yes/no question gets a line or two as its answer inside the summary (rule 10's four parts still frame it), never an inventory. OFFER the detail, do not deliver it unasked.`);
     }
   }
 

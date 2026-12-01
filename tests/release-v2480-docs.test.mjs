@@ -36,18 +36,27 @@ test("npm test FAILS when the wrapper's exit path breaks, and flags reach test:i
     const wrapper = read("scripts/kit-test-tmp.mjs");
     const passThrough = "process.exitCode = Number.isInteger(code) ? code : 1; return;";
     assert.equal(wrapper.split(passThrough).length, 2, "the exit line this test breaks is still there");
-    const run = (label, source, innerExit, shellopts = "") => {
+    // R2 (Codex NOTE 13): pin npm's script shell to /bin/sh, run the inner script with `exec` (as an adopter's would be), and prove errexit REALLY ran by
+    // making the control able to fail: the PRE-D-378 canary line stops at exit 7 under this same setup, and passes without errexit.
+    const OLD_LINE = 'node scripts/kit-test-tmp.mjs -- node -e "process.exit(7)"; test $? -eq 7 || { echo "kit-test-tmp canary FAILED: the wrapper did not pass exit status 7 through" >&2; exit 1; }; exec node scripts/kit-test-tmp.mjs -- npm run test:inner --';
+    const run = (label, source, innerExit, shellopts = "", line = JSON.parse(read("package.json")).scripts.test) => {
       const dir = path.join(base, label);
       mkdirSync(path.join(dir, "scripts"), { recursive: true });
       writeFileSync(path.join(dir, "scripts", "kit-test-tmp.mjs"), source);
       writeFileSync(path.join(dir, "inner.mjs"), "console.log(`INNER ${JSON.stringify(process.argv.slice(2))}`); process.exit(Number(process.env.INNER_EXIT));\n");
-      writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "canary-fixture", version: "1.0.0", scripts: { test: JSON.parse(read("package.json")).scripts.test, "test:inner": "node inner.mjs" } }));
+      writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "canary-fixture", version: "1.0.0", scripts: { test: line, "test:inner": "exec node inner.mjs" } }));
       // npm's cache and logs stay inside the fixture.
-      const env = { ...process.env, INNER_EXIT: String(innerExit), npm_config_cache: path.join(dir, ".npm"), npm_config_update_notifier: "false" };
+      const env = { ...process.env, INNER_EXIT: String(innerExit), npm_config_cache: path.join(dir, ".npm"), npm_config_update_notifier: "false", npm_config_script_shell: "/bin/sh" };
       delete env.SHELLOPTS;
       if (shellopts) env.SHELLOPTS = shellopts;   // v2.49.0: an exported errexit must not stop the canary's deliberate exit 7
       return spawnSync("npm", ["test", "--", "--flag-through"], { cwd: dir, encoding: "utf8", env });
     };
+    // The control can fail: the old canary is red under errexit and green without it, on the same fixture, so the errexit cases below ran with errexit.
+    const oldPlain = run("old-line-plain", wrapper, 0, "", OLD_LINE);
+    assert.equal(oldPlain.status, 0, `the pre-D-378 line passes without errexit (${oldPlain.stderr})`);
+    const oldErrexit = run("old-line-errexit", wrapper, 0, "errexit", OLD_LINE);
+    assert.equal(oldErrexit.status, 7, "the pre-D-378 line stops at the canary's exit 7 under errexit: the control can fail");
+    assert.doesNotMatch(oldErrexit.stdout, /INNER/, "and the suite never ran");
     const green = run("intact-green", wrapper, 0);
     assert.equal(green.status, 0, green.stderr);
     assert.match(green.stdout, /INNER \["--flag-through"\]/, "npm test -- <flags> reaches test:inner");
@@ -108,8 +117,9 @@ test("the release note says what changed, what did not, the residuals and the ad
   assert.match(n, /put `exec` before its last command only, because nothing after an `exec` runs and the run would still read green/);
   assert.match(n, /When the old command starts with assignments, write `VAR=x exec cmd`\./);
   assert.match(n, /`exec` goes only on a LAST command that is a plain single command\./);
-  assert.match(n, /Never put `exec` before `!` \(`! exec node check` makes a check that wrongly passes a pass/);
+  assert.match(n, /Never put `exec` before `!` \(`! exec node check` turns a check that wrongly passes into a green run/);
   assert.match(n, /never where an `EXIT` trap or later cleanup must run/);
+  assert.match(n, /never where the command is a shell function, alias or builtin/);
   assert.match(n, /never before a loop, `if`, subshell or other compound command/);
   assert.match(n, /A multi-step `test:inner` chain can still orphan earlier steps on a pid-directed SIGTERM\./);
   assert.match(n, /captures the wrapper's status with `\|\| rc=\$\?` so an exported `SHELLOPTS=errexit` cannot stop it at the deliberate exit 7/);

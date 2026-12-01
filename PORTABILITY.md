@@ -561,7 +561,7 @@ it catches nothing at all. **Saying
 "the sensor was extended" without this paragraph would imply the complaint was mechanized. It was
 not** — which is the claim-inflation this document exists to refuse.
 
-**Rule 10, the divider (v2.46.0), is a third check, and it is presence only. Since v2.49.0 rule 10 is the whole four-part layout (progress notes, the divider and summary, `## Needs you`, `## Compliance check`); the divider is the only part any sensor looks for.** The Owner reads only what
+**Rule 10, the divider (v2.46.0), is a third check, and it is presence only. Since v2.49.0 rule 10 is the whole four-part layout (progress notes, the divider and summary, `## Needs you`, `## Compliance check`); the divider is the only part the Claude guard looks for, and in Codex trigger (b) also reads `## Needs you` after an unanswered async ask (a bold question or a rule-8 label).** The Owner reads only what
 is below the one-line divider `*******INFORMATION FOR <OWNER>********` in a turn's LAST message (the earlier two-line form is still accepted in v2.46.0 only). In Claude this
 hook blocks once when the final message has no such divider; it never inspects the form, so a fenced or
 wrong section passes, and it proves nothing about what the section says. It is dormant without a completed

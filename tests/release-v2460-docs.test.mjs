@@ -26,7 +26,7 @@ test("OWNER_COMMS reconciles rules 1 and 8 and the header note with rule 10", ()
   assert.match(t, /brevity below the divider never drops a fact/);
   assert.match(t, /write the divider and one line, with no other part: \*\*No change since my last message\.\*\*/);
   assert.doesNotMatch(t, /EVERY later final response ENDS/, "D-267: the repeat clause is gone");
-  assert.match(t, /otherwise it is the divider and one line \(rule 10\)/);
+  assert.match(t, /A turn with nothing new is the divider and one line \(rule 10\)/);
   assert.match(t, /This is no licence to re-issue tool prompts, retry a rejected transmission or widen an authorization/);
   assert.match(t.replace(/ > /g, " "), /the divider half of rule 10 is checked by that same hook in Claude and by `\.codex\/hooks\/sensor-stop-notice\.mjs` in Codex/);
 });

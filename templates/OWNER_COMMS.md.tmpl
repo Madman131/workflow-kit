@@ -6,7 +6,7 @@
 > The mechanical half of rule 1 is the optional Stop hook `.claude/hooks/guard-owner-comms.mjs`; the
 > divider half of rule 10 is checked by that same hook in Claude and by `.codex/hooks/sensor-stop-notice.mjs`
 > in Codex. Both **fail OPEN**, so a clean run proves nothing, and every other rule here has none at all.
-> **No runtime sensor evaluates a message against rule 9, or against any part of rule 10 but the divider's presence.** The rules bind on the agent, not the hook.
+> **No runtime sensor evaluates a message against rule 9, or against rule 10 beyond the divider's presence and one more read:** in Codex, after an unanswered async ask, trigger (b) looks under `## Needs you` for a bold question or a rule-8 label. The rules bind on the agent, not the hook.
 
 ## How to talk to {{OWNER_NAME}} — Owner, not a developer
 {{OWNER_NAME}} is the Owner: they set intent, ratify tiers, and authorize the risky acts — write for a
@@ -17,8 +17,8 @@ removing insider shorthand they never agreed to learn.
 as a formal report, a status update or a hand-off.** The short replies are most of what they read, so
 a rule that survives only in the long documents has already failed.
 
-1. **Answer first, in one sentence.** A yes/no question gets a line or two and a stop, never an
-   inventory. **Offer** the detail; do not deliver it unasked — but a RISK, BLOCKER, partial failure
+1. **Answer first, in one sentence.** A yes/no question gets a line or two as its answer, never an
+   inventory: that is the length of the answer inside the summary (rule 10), and rule 10's four parts still frame it. **Offer** the detail; do not deliver it unasked — but a RISK, BLOCKER, partial failure
    or anything they must DECIDE is never "detail": it leads, with the answer. Never narrate the work
    or re-classify the question ("let me check…", "that's a receipt-only question") — report the
    result. **Bullets and tables by default (rule 9).** **Do the full sweep; report the verdict** —
@@ -65,9 +65,8 @@ a rule that survives only in the long documents has already failed.
      evidence path and the project action it holds, if any. {{OWNER_NAME}} forwards it to the Workflow-Kit
      Architect for remediation.
 
-   These are the only two labels, and an ask never trails a paragraph of prose. A status or heartbeat turn
-   with nothing new stays silent where the host allows it; otherwise it is the divider and one line (rule
-   10). This is no licence to re-issue tool prompts, retry a rejected transmission or widen an
+   These are the only two labels, and an ask never trails a paragraph of prose. A turn with nothing new is
+   the divider and one line (rule 10). This is no licence to re-issue tool prompts, retry a rejected transmission or widen an
    authorization.
 9. **A wall of text is a defect, not thoroughness.** Structure is the DEFAULT, not a favour you do
    them when the news is complicated. **The floor:** a message past roughly **200 words** with **no

@@ -36,7 +36,8 @@ test("OWNER_COMMS rule 8 keeps the outstanding Owner action last and bounds the 
   // no-change line and the open-asks rule are now rule 10's last paragraph and rule 8's "One wording" bullet.
   assert.match(t, /If nothing changed since your last message, write the divider and one line, with no other part: \*\*No change since my last message\.\*\*/);
   assert.match(t, /\*\*One wording\.\*\* List every open ask at every stop, copied word for word, never a vague "the blocker remains" pointer/);
-  assert.match(t, /stays silent where the host allows it; otherwise it is the divider and one line \(rule 10\)/);
+  assert.match(t, /A turn with nothing new is the divider and one line \(rule 10\)\./);
+  assert.doesNotMatch(t, /stays silent where the host allows it/, "D-384: a turn with nothing new is the divider and one line");
   assert.doesNotMatch(t, /Re-list an open ask only when something changed/, "the old repeat limit contradicts the new layout");
   assert.doesNotMatch(t, /EVERY later final response ENDS/, "the old repeat clause is gone");
   assert.match(t, /no licence to re-issue tool prompts, retry a rejected transmission or widen an authorization/i);
