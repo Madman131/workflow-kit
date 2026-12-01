@@ -863,14 +863,18 @@ function historicalRoundFour(lane) {
   return { declaration, briefRel, olderDisposition: remap.get(disposed[1].disposition), file, dispatchId: rows.at(-1).event_id };
 }
 
-// One repair sidecar in the WRITER's checkout, then the brief write through the real guard.
+// One repair sidecar in the WRITER's checkout, then the brief write through the real guard. `content` is what a Write leaves on disk (default:
+// the accepted bytes); `null` sends a Write with no content; `payload` replaces the whole payload. The alias is decided on that content, never
+// on the bytes on disk (D-379).
 let retries = 0;
-const retry = (R, target, declaration, { taskId = "repair-task", named = target, payload, argv, env } = {}) => {
-  put(path.join(R.clone, ".claude", "brief-rung.json"), JSON.stringify({ sessionId: SID, target: named, nonce: `retry-${++retries}`,
+const retry = (R, target, declaration, { taskId = "repair-task", named = target, payload, argv, env, content = HISTORICAL_BYTES, writer = R.clone } = {}) => {
+  put(path.join(writer, ".claude", "brief-rung.json"), JSON.stringify({ sessionId: SID, target: named, nonce: `retry-${++retries}`,
     dispatch_kind: "repair", task_id: taskId, repair: declaration, checks: [{ command: "c", output: "o" }] }));
-  return R.guard("guard-brief-rung.mjs", { session_id: SID, ...(payload ?? { tool_name: "Write", tool_input: { file_path: target } }) }, { argv, env });
+  const write = { tool_name: "Write", tool_input: content === null ? { file_path: target } : { file_path: target, content } };
+  return R.guard("guard-brief-rung.mjs", { session_id: SID, ...(payload ?? write) }, { argv, env: env ?? { CLAUDE_PROJECT_DIR: writer } });
 };
 const REVIEW_REQUIRED = /requires the exact fresh frontier process_review receipt/;
+const CHANGED_SAME_SIZE = HISTORICAL_BYTES.replace("4", "5");
 
 function historicalRig() {
   const R = rig();
@@ -879,8 +883,9 @@ function historicalRig() {
   const H = historicalRoundFour(R.lane);
   return { R, H, target: path.join(R.lane, H.briefRel) };
 }
+const workerState = (H, R) => verifyRepairWorkerWrite({ task_id: "repair-task", session_id: "builder-session", target: "src/x.mjs" }, { projectRoot: R.lane });
 
-test("RUNG: an accepted HISTORICAL round-four brief retry from another worktree passes, and changes nothing it should not", () => {
+test("RUNG: a Write of the accepted bytes into another worktree passes the historical retry, and nothing else does", () => {
   const { R, H, target } = historicalRig();
   try {
     const before = readFileSync(H.file, "utf8");
@@ -892,42 +897,63 @@ test("RUNG: an accepted HISTORICAL round-four brief retry from another worktree 
     for (const row of rows) assert.ok(target.startsWith(row.target.split("…")[0]), `the rung row keeps the absolute target: ${row.target}`);
     // The alias is for the legacy match only: the sidecar still has to name the ABSOLUTE target.
     assert.match(retry(R, target, H.declaration, { named: H.briefRel }).reason, /was written for briefs\/historical-round-4\.md, not for this dispatch/);
-    // The Codex lane reaches the same verdict.
-    const codex = retry(R, target, H.declaration, { payload: patch(`*** Update File: ${target}`, "@@", "-a", "+b"),
-      argv: ["--project-dir", R.clone], env: {} });
-    assert.equal(codex.denied, false, codex.reason);
+    // The decision is the CONTENT, not the disk: a retry whose file is missing, or holds other bytes, still passes with the exact content.
+    rmSync(target);
+    assert.equal(retry(R, target, H.declaration).denied, false, "a missing file with the exact content is a legitimate retry write");
+    put(target, CHANGED_SAME_SIZE);
+    assert.equal(retry(R, target, H.declaration).denied, false, "an exact Write restores the accepted bytes");
+    put(target, HISTORICAL_BYTES);
+    // No alias without readable final content: Edit, MultiEdit, NotebookEdit, apply_patch, a Write with no or non-string content.
+    const none = (label, payload, extra) => { const v = retry(R, target, H.declaration, { payload, ...extra }); assert.equal(v.denied, true, label); assert.match(v.reason, REVIEW_REQUIRED, label); };
+    none("Edit", { tool_name: "Edit", tool_input: { file_path: target, old_string: "repair", new_string: "repair" } });
+    none("MultiEdit", { tool_name: "MultiEdit", tool_input: { file_path: target, edits: [{ old_string: "repair", new_string: "repair" }] } });
+    none("NotebookEdit", { tool_name: "NotebookEdit", tool_input: { notebook_path: target, new_source: HISTORICAL_BYTES } });
+    none("apply_patch (Codex)", { ...patch(`*** Update File: ${target}`, "@@", "-historical repair 4", "+historical repair 4"), cwd: R.clone }, { argv: ["--project-dir", R.clone], env: {} });
+    none("a Write with no content", undefined, { content: null });
+    none("a Write whose content is not a string", { tool_name: "Write", tool_input: { file_path: target, content: 7 } });
+    none("another tool name carrying content", { tool_name: "Create", tool_input: { file_path: target, content: HISTORICAL_BYTES } });
     // (d) The allowed brief admits no source write: only a verified worker gets one.
     const source = () => R.guard("guard-brief-rung.mjs", { session_id: "someone", tool_name: "Write", tool_input: { file_path: path.join(R.lane, "src", "x.mjs") } });
     assert.match(source().reason, /blocked the repair source write src\/x\.mjs: this exact source path is owned by another ACTIVE repair program/);
     declareAs(R.lane, "someone", "repair-task");
     assert.match(source().reason, /blocked the repair source write src\/x\.mjs: this session has no typed worker-verification event/);
-    assert.equal(verifyRepairWorkerWrite({ task_id: "repair-task", session_id: "someone", target: "src/x.mjs" },
-      { projectRoot: R.lane }).state, "repair-worker-verification-missing");
+    assert.equal(verifyRepairWorkerWrite({ task_id: "repair-task", session_id: "someone", target: "src/x.mjs" }, { projectRoot: R.lane }).state, "repair-worker-verification-missing");
   } finally { R.cleanup(); }
 });
 
-test("RUNG: changed historical brief bytes get no retry from another worktree, no confirm and no worker authority", () => {
+test("RUNG: a Write that changes the brief is denied while the old bytes sit on disk, and strands no worker", () => {
   const { R, H, target } = historicalRig();
   try {
-    const worker = recordWorkerVerification({ task_id: "repair-task", repair_dispatch_event_id: H.dispatchId },
-      { projectRoot: R.lane, sessionId: "builder-session" });
+    const worker = recordWorkerVerification({ task_id: "repair-task", repair_dispatch_event_id: H.dispatchId }, { projectRoot: R.lane, sessionId: "builder-session" });
     assert.equal(worker.ok, true, worker.state);
-    const write = () => verifyRepairWorkerWrite({ task_id: "repair-task", session_id: "builder-session", target: "src/x.mjs" }, { projectRoot: R.lane });
-    assert.equal(write().ok, true, "precondition: the verified worker holds authority while the bytes match");
-    // Same size first, so only the digest can tell; then a different size.
-    for (const changed of [HISTORICAL_BYTES.replace("4", "5"), `${HISTORICAL_BYTES}more\n`]) {
-      put(target, changed);
-      const denied = retry(R, target, H.declaration);
-      assert.equal(denied.denied, true, `changed bytes: ${JSON.stringify(changed)}`);
+    assert.equal(workerState(H, R).ok, true, "precondition: the verified worker holds authority while the accepted bytes are on disk");
+    const options = { projectRoot: R.lane, sessionId: "orchestrator" };
+    const ledgerBefore = readFileSync(H.file, "utf8");
+    // The PM's retry with an edited draft and a fresh nonce: same size, then another size, with the ACCEPTED bytes still on disk.
+    for (const changed of [CHANGED_SAME_SIZE, `${HISTORICAL_BYTES}more\n`, ""]) {
+      const denied = retry(R, target, H.declaration, { content: changed });
+      assert.equal(denied.denied, true, `a Write of ${JSON.stringify(changed)} over the intact brief`);
       assert.match(denied.reason, REVIEW_REQUIRED);
-      assert.equal(confirmRepairBrief({ declaration: H.declaration, brief_path: H.briefRel },
-        { projectRoot: R.lane, sessionId: "orchestrator" }).state, "aggregate-process-review-required");
-      assert.deepEqual([write().ok, write().state], [false, "repair-brief-changed"]);
+      assert.equal(readFileSync(target, "utf8"), HISTORICAL_BYTES, "a denied write leaves the brief as it was");
+      assert.equal(workerState(H, R).ok, true, "no stranded worker: its admission is unchanged after the denial");
+      assert.equal(confirmRepairBrief({ declaration: H.declaration, brief_path: H.briefRel }, options).idempotent, true, "confirm still sees the accepted brief");
     }
+    assert.equal(readFileSync(H.file, "utf8"), ledgerBefore, "nothing was appended to the repair ledger");
+    // The identical-bytes retry is still ALLOWED, and leaves the worker where it was.
+    assert.equal(retry(R, target, H.declaration).denied, false, "identical bytes");
+    assert.equal(workerState(H, R).ok, true);
+    // After the bytes change on disk by another route (a shell write): still denied, confirm refuses, the worker loses authority, and only the exact restore returns it.
+    put(target, CHANGED_SAME_SIZE);
+    assert.match(retry(R, target, H.declaration, { content: CHANGED_SAME_SIZE }).reason, REVIEW_REQUIRED, "still denied after");
+    assert.equal(confirmRepairBrief({ declaration: H.declaration, brief_path: H.briefRel }, options).state, "aggregate-process-review-required");
+    assert.deepEqual([workerState(H, R).ok, workerState(H, R).state], [false, "repair-brief-changed"]);
+    assert.equal(retry(R, target, H.declaration).denied, false, "the exact Write is allowed");
+    put(target, HISTORICAL_BYTES);   // the write the guard allowed
+    assert.equal(workerState(H, R).ok, true, "and the worker is whole again");
   } finally { R.cleanup(); }
 });
 
-test("RUNG: the historical retry alias reaches no other path, task, disposition, missing or linked file, or unverified place", () => {
+test("RUNG: the historical retry alias reaches no other path, task, disposition, changed content, linked or directory path, or unverified place", () => {
   const { R, H, target } = historicalRig();
   try {
     const refused = (label, verdict, why = REVIEW_REQUIRED) => {
@@ -937,14 +963,16 @@ test("RUNG: the historical retry alias reaches no other path, task, disposition,
     const other = path.join(R.lane, "briefs", "other.md");
     put(other, HISTORICAL_BYTES);
     refused("another path with the same bytes", retry(R, other, H.declaration));
-    refused("another worktree without the file", retry(R, path.join(R.far, H.briefRel), H.declaration));
+    // The ledger keeps only the repo-relative path, so the same relative path in ANOTHER verified worktree with the exact accepted content is the same
+    // retry (it writes identical bytes; the worker's brief is untouched). Changed content there is denied.
+    assert.equal(retry(R, path.join(R.far, H.briefRel), H.declaration).denied, false, "same relative path, exact content, another verified worktree");
+    refused("another worktree, changed content", retry(R, path.join(R.far, H.briefRel), H.declaration, { content: CHANGED_SAME_SIZE }));
     refused("another task", retry(R, target, { ...H.declaration, task_id: "other-task" }, { taskId: "other-task" }), /blocked the brief write/);
     refused("a task the writer does not declare", retry(R, target, H.declaration, { taskId: "other-task" }), /does not match the current task-lane declaration/);
     refused("another disposition", retry(R, target, { ...H.declaration, disposition_event_id: H.olderDisposition }), /cannot dispatch this brief/);
     refused("another root exit", retry(R, target, { ...H.declaration, root_exit_event_id: "a".repeat(64) }), /root-kind dispatch/);
     refused("a named process review", retry(R, target, { ...H.declaration, process_review_event_id: "b".repeat(64) }));
-    // Unverified places: a plain folder, and ANOTHER repository's worktree, under a declared root,
-    // each holding the same relative path with the same bytes.
+    // Unverified places: a plain folder, and ANOTHER repository's worktree, under a declared root, with the exact content.
     const foreign = path.join(R.root, "foreign");
     git(R.other, "worktree", "add", "-q", "-b", "foreign", foreign);
     for (const dir of [path.join(R.root, "plain"), foreign]) {
@@ -954,9 +982,8 @@ test("RUNG: the historical retry alias reaches no other path, task, disposition,
     // A send is never a brief retry.
     refused("a send", R.guard("guard-brief-rung.mjs", { session_id: SID, tool_name: "mcp__x__send_message", tool_input: { session_id: "dest" } }),
       /blocked this cross-session send/);
+    // A link AT the stored path: the write lands on the link's destination, which is another path.
     rmSync(target);
-    refused("the file is missing", retry(R, target, H.declaration));
-    // A link at the stored path: the write lands on the link's destination, which is another path.
     symlinkSync(other, target);
     refused("the stored path is a link", retry(R, target, H.declaration, { named: other }));
     rmSync(target);
@@ -965,6 +992,60 @@ test("RUNG: the historical retry alias reaches no other path, task, disposition,
     rmSync(target, { recursive: true });
     put(target, HISTORICAL_BYTES);
     assert.equal(retry(R, target, H.declaration).denied, false, "and the restored file passes again");
+  } finally { R.cleanup(); }
+});
+
+// Codex HARM 2: the reverse link. A .md spelled under an UNVERIFIED directory (a declared root) points into the verified checkout's accepted brief.
+// The guard resolves the link before it places the target, so it sees the verified file; a path spelled through a link is never aliased.
+test("RUNG: a link spelled under an unverified directory that points at the accepted brief gets no alias, through all three guards", () => {
+  const { R, H, target } = historicalRig();
+  try {
+    const spelled = path.join(R.root, "plain", "briefs", "shortcut.md");
+    mkdirSync(path.dirname(spelled), { recursive: true });
+    symlinkSync(target, spelled);
+    assert.equal(realpathSync(spelled), target, "precondition: the link resolves to the accepted brief in the verified worktree");
+    const threeGuards = (content) => {
+      const payload = { session_id: SID, tool_name: "Write", tool_input: { file_path: spelled, content } };
+      put(path.join(R.clone, ".claude", "brief-rung.json"), JSON.stringify({ sessionId: SID, target, nonce: `link-${++retries}`, dispatch_kind: "repair",
+        task_id: "repair-task", repair: H.declaration, checks: [{ command: "c", output: "o" }] }));
+      return [R.guard("guard-cross-repo-writes.mjs", payload), R.guard("guard-lane-authoring.mjs", payload), R.guard("guard-brief-rung.mjs", payload)];
+    };
+    for (const [label, content] of [["the exact accepted bytes", HISTORICAL_BYTES], ["changed bytes", CHANGED_SAME_SIZE]]) {
+      const [cross, lane, rung] = threeGuards(content);
+      assert.deepEqual([cross.denied, lane.denied, rung.denied], [false, false, true], `${label}: the first two guards pass the spelling, the rung denies it (${rung.reason.slice(0, 120)})`);
+      assert.match(rung.reason, REVIEW_REQUIRED, label);
+    }
+    assert.equal(readFileSync(target, "utf8"), HISTORICAL_BYTES, "nothing was written");
+    // The same write spelled physically IS the retry the alias exists for.
+    assert.equal(retry(R, target, H.declaration).denied, false);
+  } finally { R.cleanup(); }
+});
+
+// Codex HARM 3 (D-381 H3): a session rooted in a SUBDIRECTORY of a checkout writes a brief under that checkout's top level. The resolver places it
+// as another worktree. Parity is measured against the project-root session, which makes the same retry with a repo-relative target in its own checkout.
+test("RUNG: a subdirectory-rooted session and the project-root session agree on the same-checkout historical retry", () => {
+  const R = rig();
+  try {
+    config(R.clone, { worktreeRoots: [R.root], repairController: true });
+    declareAs(R.clone, SID, "repair-task");
+    const H = historicalRoundFour(R.clone);   // the program and its brief live in the canonical clone itself
+    const sub = path.join(R.clone, "packages", "app");
+    mkdirSync(sub, { recursive: true });
+    config(sub, { repairController: true });
+    declareAs(sub, SID, "repair-task");
+    const abs = path.join(R.clone, H.briefRel);
+    const rootSession = (content) => retry(R, abs, H.declaration, { named: H.briefRel, content });                                        // repo-relative target, project = the checkout
+    const subSession = (content) => retry(R, abs, H.declaration, { named: abs, content, writer: sub });                                   // absolute target, project = packages/app
+    const outcome = (v) => (v.denied ? (REVIEW_REQUIRED.test(v.reason) ? "denied:process-review" : `denied:${v.reason.slice(0, 80)}`) : "allowed");
+    const table = {
+      "exact bytes": [outcome(rootSession(HISTORICAL_BYTES)), outcome(subSession(HISTORICAL_BYTES))],
+      "changed bytes": [outcome(rootSession(CHANGED_SAME_SIZE)), outcome(subSession(CHANGED_SAME_SIZE))],
+    };
+    console.log("H3 parity (project-root session | subdirectory session):", JSON.stringify(table));
+    assert.deepEqual(table["exact bytes"], ["allowed", "allowed"], "the exact retry: parity");
+    assert.equal(table["changed bytes"][1], "denied:process-review", "the subdirectory session never allows changed content");
+    // The project-root session's same-checkout retry keeps its base behaviour (no byte check at all; v2.49.0 leaves it exactly as it was).
+    assert.equal(table["changed bytes"][0], "allowed");
   } finally { R.cleanup(); }
 });
 

@@ -1870,12 +1870,20 @@ function exactLegacyAggregateDispatchRetry(state, declaration, target, brief = n
 }
 
 // v2.49.0: a brief in ANOTHER verified worktree is dispatched under its absolute path, while a historical row
-// stored it repo-relative. `alias` ({ checkout, path }) lets this ONE match also try that path, and only when
-// the bytes on disk there are the accepted ones. The bytes are read first: with a null brief the matcher skips
-// its byte check, so an unreadable, missing or linked file must never reach it.
+// stored it repo-relative. `alias` ({ checkout, path, content: { sha256, size } }) lets this ONE match also try that
+// path, and only when the bytes the write will LEAVE (the Write payload's content, hashed by the guard) are the
+// accepted ones: a guard runs before the write, so the bytes on disk now decide nothing. The matcher skips its byte
+// check when it gets no brief, so a missing or malformed content never reaches it. The path must be repo-relative and
+// must not name a link, a directory or any other non-regular file that already exists.
 function aliasedLegacyAggregateDispatchRetry(state, declaration, alias) {
-  const brief = alias ? readRegularRepoFile(alias.checkout, alias.path) : null;
-  return brief ? exactLegacyAggregateDispatchRetry(state, declaration, alias.path, brief) : null;
+  const c = alias?.content;
+  if (!alias || !plain(c) || !ID64.test(c.sha256 || "") || !Number.isSafeInteger(c.size) || c.size < 0) return null;
+  if (!strings([alias.path], { paths: true, itemMax: 500 }) || !text(alias.checkout, 4096)) return null;
+  try {
+    const st = lstatSync(path.join(alias.checkout, alias.path));
+    if (!st.isFile() || st.isSymbolicLink()) return null;
+  } catch (e) { if (!(e && e.code === "ENOENT")) return null; }
+  return exactLegacyAggregateDispatchRetry(state, declaration, alias.path, c);
 }
 
 function addedExactPaths(previous, next) {
