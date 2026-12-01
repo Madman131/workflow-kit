@@ -22,7 +22,7 @@ Word budget: 350. Doctrine: `core/MULTI_AGENT.md` § Task-lane declaration (boot
 {"mode":"in-thread","sessionId":"<session>","taskId":"<kebab-task>","tier":"T2"}
 {"mode":"exempt","sessionId":"<session>","taskId":"<kebab-task>","reason":"codex-down","tier":"T1"}
 ```
-`tier` (both modes, REQUIRED): new work uses `T0`, `T1`, or `T2`; `T3` is accepted only for an independently proven historical lineage. Missing OR invalid blocks (`exempt-tier-missing`). A self-report cannot prove lineage.
+`tier` (both modes, REQUIRED): new work uses `T0`, `T1`, or `T2`. `T3` is accepted mechanically; proving its lineage is doctrine. A missing or invalid tier blocks: `malformed` for `in-thread`, `exempt-tier-missing` for `exempt`.
 `reason` (exempt only, REQUIRED): `codex-down` | `codex-quota` | `trivial-edit`. `exempt` is an
 **escape**: it names an unavailable review SEAT, says nothing about risk, never skips a gate.
 The retired `lane` route is REFUSED (`lane-retired`). Optional `maxAgeHours` (default 24): a

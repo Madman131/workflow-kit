@@ -19,7 +19,7 @@ test("OWNER_COMMS rule 8 makes a kit gap an ACTION NEEDED ask, with its content 
 
 test("ROUTING § Authority carries the kit-gap rule, and the orchestrate SKILL gained no words", () => {
   const r = flat("skills/architect-build/ROUTING.md");
-  assert.match(r, /A kit gap is never a project dependency\. Report it once as an `\*\*ACTION NEEDED:\*\*` ask \(the Owner forwards it to the Workflow-Kit Architect\); never design, build or co-design the kit fix inside a project chip or with a kit thread\. The project continues covered work, holds only the blocked action, or proceeds under an Owner-owned recorded exception\./);
+  assert.match(r, /A kit gap is never a project dependency\. Raise it as one `\*\*ACTION NEEDED:\*\*` ask \(the Owner forwards it to the Workflow-Kit Architect\); an open ask stays listed \(rule 8\); never design, build or co-design the kit fix inside a project chip or with a kit thread\. The project continues covered work, holds only the blocked action, or proceeds under an Owner-owned recorded exception\./);
   assert.ok(r.indexOf("A kit gap is never a project dependency") > r.indexOf("## Authority"), "the rule sits under § Authority");
   assert.ok(!/KIT GAP/.test(read("skills/orchestrate/SKILL.md")), "no kit-gap text was added to the SKILL (its word budget is spent)");
 });

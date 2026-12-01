@@ -10,7 +10,7 @@ Read this before converting anything. These six are carried by a sentence, not b
 still ALSO appear as a row or a bullet — the point is that a reader who skips every list still
 gets them:
 
-1. the one-sentence answer, first line below the divider (rule 1);
+1. the one-sentence answer, first bullet below the divider (rule 1);
 2. any risk, blocker, partial failure, bad news, or anything they must decide;
 3. the recommendation and its reason (rule 5);
 4. why it matters to THEM (rule 4);
@@ -35,7 +35,7 @@ above claims it. That default is the rule; it typically lands around three quart
 in structure, but do not count words — the default is what you follow. A short message may have
 nothing to convert; that is a pass, not a miss.
 
-No one-item lists, and no thought split across two bullets; both are sentences. Lead each bullet
+No one-item lists, and no thought split across two bullets; both are sentences. One exception: in the rule 10 summary (`core/OWNER_COMMS.md`) a short answer is the first bullet, even a lone one. Lead each bullet
 with the thing itself in **bold**.
 
 ## Then

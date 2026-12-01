@@ -3,7 +3,8 @@
 // worktree-lane-guard.test.mjs, the canary and `exec` in release-v2480-docs.test.mjs, the hooks in owner-divider.test.mjs and stop-notice.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const flat = (p) => read(p).replace(/\s+/g, " ");
@@ -65,7 +66,7 @@ test("the portable skills point at rules 8 and 10 and restate neither", () => {
   assert.match(flat("skills/orchestrate/SKILL.md"), /governed solely by `core\/OWNER_COMMS\.md` rules 8 and 10, not mirrored here/);
   assert.match(flat("skills/orchestrate/CHIP_BRIEF.md"), /rules 8 and 10 are the sole source for Owner-facing asks and layout; do not duplicate them in this portable brief/);
   assert.match(flat("skills/closeout/ARCHIVE.md"), /as an ask under `## Needs you` \(rule 8\)/);
-  assert.match(flat("skills/architect-build/ROUTING.md"), /Report it once as an `\*\*ACTION NEEDED:\*\*` ask \(the Owner forwards it to the Workflow-Kit Architect\)/);
+  assert.match(flat("skills/architect-build/ROUTING.md"), /Raise it as one `\*\*ACTION NEEDED:\*\*` ask \(the Owner forwards it to the Workflow-Kit Architect\); an open ask stays listed \(rule 8\)/);
   assert.match(flat("skills/humanize/SKILL.md"), /move it to `## Needs you`, bold and numbered/);
   for (const f of ["skills/orchestrate/SKILL.md", "skills/orchestrate/CHIP_BRIEF.md", "skills/closeout/ARCHIVE.md", "skills/architect-build/ROUTING.md", "skills/humanize/SKILL.md", "skills/humanize/BULLET.md", "skills/grilling/SKILL.md"]) {
     assert.doesNotMatch(read(f), /What happened\*\*|What I need from you|DECISION NEEDED|KIT GAP-ACTION|re-listed only when something changed|bold and labelled/, `${f} teaches no old form`);
@@ -92,6 +93,8 @@ test("lane-declare says whose declaration the guard reads, within its budget", (
   assert.match(b, /binding the SESSION/);
   assert.match(b, /no ledger row/);
   assert.ok(words("skills/lane-declare/SKILL.md") <= 350);
+  assert.match(b, /`T3` is accepted mechanically; proving its lineage is doctrine\. A missing or invalid tier blocks: `malformed` for `in-thread`, `exempt-tier-missing` for `exempt`\./);
+  assert.match(flat("skills/humanize/BULLET.md"), /in the rule 10 summary \(`core\/OWNER_COMMS\.md`\) a short answer is the first bullet, even a lone one\./);
   assert.match(flat("skill-shims/claude/lane-declare.md"), /in each checkout you write or commit in/);
   assert.doesNotMatch(flat("skill-shims/claude/lane-declare.md"), /both places it is read/);
 });
@@ -120,6 +123,12 @@ test("the release note says what changed, what did not, the residuals and the ad
     /\*\*`exec` on the last command of each shell layer\.\*\*/,
     /\*\*The real suite still leaks:\*\* `run-checks\.mjs` runs its rungs with `spawnSync`/,
     /\*\*The canary survives an exported `SHELLOPTS=errexit`\.\*\*/,
+    /\*\*The divider check passes the layout; the narration check still reads the whole final message\.\*\*/,
+    /\*\*Prerequisite: v2\.48\.x first\.\*\* .* does not provide an export named 'physicalPath'/,
+    /`skill-shims\/codex\/<name>\.md` is a USER-GLOBAL Codex prompt `~\/\.codex\/prompts\/<name>\.md`/,
+    /for `lane-declare`, also its Claude shim and its Codex prompt/,
+    /ONLY where Codex hooks are registered .* on a Claude-only install it reports NOT INSTALLED and exits 2, so do not run it there/,
+    /which now contradicts the new rules 8 and 10/,
     /\*\*Not changed\.\*\*/,
     /\*\*Residuals\.\*\*/,
     /Byte-copy `hooks\/guard-brief-rung\.mjs`, `hooks\/repair-dispatch-state\.mjs`, `hooks\/guard-owner-comms\.mjs` and `hooks\/sensor-stop-notice\.mjs` into BOTH `\.claude\/hooks\/` and `\.codex\/hooks\/`/,
@@ -132,5 +141,19 @@ test("budgets were held, not raised", () => {
   for (const [file, budget] of [["skills/orchestrate/SKILL.md", 1400], ["skills/orchestrate/CHIP_BRIEF.md", 1000], ["skills/humanize/SKILL.md", 450], ["skills/humanize/BULLET.md", 425], ["skills/closeout/ARCHIVE.md", 650], ["skills/lane-declare/SKILL.md", 350], ["skills/architect-build/ROUTING.md", 900]]) {
     assert.match(read(file), new RegExp(`Word budget:? ?${budget}\\b`), `${file} still declares ${budget}`);
     assert.ok(words(file) <= budget, `${file}: ${words(file)} words`);
+  }
+});
+
+// The README says where `exec` must NOT go. These are the two failures it names, run through the shell npm uses and through dash.
+test("the exec rules in the README are true: `! exec` and an EXIT trap turn a red run green; a compound command is a syntax error", () => {
+  const ok = "node -e 0";   // a check that wrongly passes
+  for (const sh of ["/bin/sh", "/bin/dash"].filter((f) => existsSync(f))) {
+    const run = (cmd) => spawnSync(sh, ["-c", cmd], { encoding: "utf8" });
+    assert.equal(run(`! ${ok}`).status, 1, `${sh}: the plain negated check is red`);
+    assert.equal(run(`! exec ${ok}`).status, 0, `${sh}: with exec before ! the shell is gone before it can invert the status`);
+    const trap = (last) => run(`trap 'echo CLEANUP; exit 9' EXIT; ${last}`);
+    assert.deepEqual([trap(ok).status, /CLEANUP/.test(trap(ok).stdout)], [9, true], `${sh}: a plain last command runs the trap, which fails the run`);
+    assert.deepEqual([trap(`exec ${ok}`).status, /CLEANUP/.test(trap(`exec ${ok}`).stdout)], [0, false], `${sh}: exec skips the trap and the run reads green`);
+    assert.notEqual(run("exec for f in a; do :; done").status, 0, `${sh}: exec before a loop is a syntax error`);
   }
 });

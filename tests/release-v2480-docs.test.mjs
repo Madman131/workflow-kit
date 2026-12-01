@@ -107,6 +107,10 @@ test("the release note says what changed, what did not, the residuals and the ad
   assert.match(n, /`test:inner` runs the temp-path scan FIRST, then your old test command with `exec` on its LAST command, for example `node scripts\/check-temp-paths\.mjs && exec <old test command>`/);
   assert.match(n, /put `exec` before its last command only, because nothing after an `exec` runs and the run would still read green/);
   assert.match(n, /When the old command starts with assignments, write `VAR=x exec cmd`\./);
+  assert.match(n, /`exec` goes only on a LAST command that is a plain single command\./);
+  assert.match(n, /Never put `exec` before `!` \(`! exec node check` makes a check that wrongly passes a pass/);
+  assert.match(n, /never where an `EXIT` trap or later cleanup must run/);
+  assert.match(n, /never before a loop, `if`, subshell or other compound command/);
   assert.match(n, /A multi-step `test:inner` chain can still orphan earlier steps on a pid-directed SIGTERM\./);
   assert.match(n, /captures the wrapper's status with `\|\| rc=\$\?` so an exported `SHELLOPTS=errexit` cannot stop it at the deliberate exit 7/);
   assert.doesNotMatch(n, /test:pre\b|test:post\b/, "the hand-chained form is gone");
