@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
@@ -12,7 +13,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  confirmRepairBrief, recordAggregateDisposition, recordAggregatePanelClose, recordAggregatePanelOpen, recordWorkerVerification,
+  confirmRepairBrief, deriveAggregateRepairState, loadRepairEventsForProject, recordAggregateDisposition,
+  recordAggregatePanelClose, recordAggregatePanelOpen, recordAggregateRootExit, recordWorkerVerification, repairLedgerPath,
+  verifyRepairWorkerWrite,
 } from "../hooks/repair-dispatch-state.mjs";
 
 const KIT = fileURLToPath(new URL("..", import.meta.url));
@@ -776,6 +779,192 @@ test("RUNG: with the repair controller on, a source write in a worktree is admis
     assert.match(v.reason, /blocked the repair source write src\/a\.mjs/);
     assert.ok(v.reason.includes(`The target is in the worktree ${R.lane}`));
     assert.equal(brief(R, path.join(R.root, "plain", "a.mjs")).denied, false, "an unverified directory has no checkout a receipt could authorize; the lane guard blocks its code");
+  } finally { R.cleanup(); }
+});
+
+// ── v2.49.0 (D-352 finding 5): a historical round-four brief retried from ANOTHER worktree ────────
+const stable = (v) => Array.isArray(v) ? `[${v.map(stable).join(",")}]`
+  : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(",")}}`
+    : JSON.stringify(v);
+const stamped = (event) => ({ event_id: createHash("sha256").update(stable(event)).digest("hex"), event });
+const HISTORICAL_BYTES = "historical repair 4\n";
+
+// An ACCEPTED HISTORICAL round-four dispatch in `lane`: three real rounds, every row rewritten to the
+// versionless grammar, then the round-four row a pre-policy controller stored (no `policy_version`, no
+// `process_review_event_id`, a repo-relative target). Today's recorder will not mint it without a review.
+function historicalRoundFour(lane) {
+  const options = { projectRoot: lane, sessionId: "orchestrator" };
+  const id = { type: "aggregate_v2", task_id: "repair-task", changeset_id: "cs1" };
+  const ok = (result) => { assert.equal(result.ok, true, result.state); return result; };
+  git(lane, "update-ref", "refs/remotes/origin/main", "HEAD");
+  const base = git(lane, "rev-parse", "HEAD").trim(), paths = ["src/x.mjs"];
+  const expected = [["free", "free", "codex", "free"], ["a", "angle:a", "codex", "free"], ["b", "angle:b", "codex", "free"],
+    ["external", "external", "claude", "folded"]].map(([seat_id, role, family, pass_type]) => ({ seat_id, role, family, pass_type, paths }));
+  const disposed = [];
+  let incoming = { incoming_dispatch_event_id: null, incoming_worker_event_id: null };
+  for (const round of [1, 2, 3]) {
+    put(path.join(lane, "src", "x.mjs"), `export const x = ${round};\n`);
+    git(lane, "add", "src/x.mjs");
+    git(lane, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", `candidate ${round}`);
+    const commit = git(lane, "rev-parse", "HEAD").trim(), tree = git(lane, "rev-parse", "HEAD^{tree}").trim();
+    const opened = ok(recordAggregatePanelOpen({ ...id, kind: "panel_open", round, phase: "repair_round", tier: "T2",
+      frozen_commit: commit, frozen_tree: tree, base_ref: "origin/main", base_commit: base, expected_seats: expected,
+      ...incoming, child_continuation_event_id: null, legacy_handoff_event_id: null }, options));
+    const closed = ok(recordAggregatePanelClose({ ...id, kind: "panel_close", panel_open_event_id: opened.event_id,
+      received_seats: expected.map(({ paths: inspected, ...seat }, i) => ({ ...seat, inspected_paths: inspected, reviewed_commit: commit,
+        reviewed_tree: tree, verdict: i === 1 ? "NO-GO" : "GO", raw_finding_ids: i === 1 ? [`F${round}`] : [], artifact_receipt: `r-${i}`,
+        artifact_sha256: String(i + 1).repeat(64), pre_loaded: false, packet_scope: "candidate-only" })) }, options));
+    const decided = ok(recordAggregateDisposition({ ...id, kind: "disposition", panel_close_event_id: closed.event_id, pm_findings: [],
+      finding_dispositions: { accepted: [`F${round}`], declined: [], note: [], followup: [] }, terminal_state: "CONTINUE",
+      remediation_kind: round === 1 ? "bounded" : "root_replacement", authorized_paths: paths, same_mechanism_repeated: false }, options));
+    const exit = round === 1 ? null : ok(recordAggregateRootExit({ ...id, kind: "root_exit", disposition_event_id: decided.event_id,
+      shared_mechanism: "one shared defect", symptom_explanation: "symptoms", owner_state_yield_seams: ["seam"],
+      replacement: "one correction", removed_workarounds: ["patch"], trigger_matrix: ["trigger closes"],
+      closure_evidence: "evidence closes it" }, options));
+    disposed.push({ disposition: decided.event_id, close: closed.event_id, exit: exit?.event_id ?? null });
+    if (round === 3) break;
+    const rel = `briefs/round-${round + 1}.md`;
+    put(path.join(lane, rel), `repair ${round + 1}\n`);
+    const receipt = ok(confirmRepairBrief({ declaration: { aggregate_controller: "aggregate_v2", task_id: "repair-task",
+      changeset_id: "cs1", disposition_event_id: decided.event_id, panel_close_event_id: closed.event_id, next_round: round + 1,
+      root_exit_event_id: exit?.event_id ?? null }, brief_path: rel }, options));
+    const worker = ok(recordWorkerVerification({ task_id: "repair-task", repair_dispatch_event_id: receipt.event_id },
+      { projectRoot: lane, sessionId: `worker-${round + 1}` }));
+    incoming = { incoming_dispatch_event_id: receipt.event_id, incoming_worker_event_id: worker.event_id };
+  }
+  const remap = new Map();
+  const rewrite = (v) => Array.isArray(v) ? v.map(rewrite)
+    : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, e]) => [k, rewrite(e)]))
+      : typeof v === "string" ? (remap.get(v) ?? v) : v;
+  const rows = loadRepairEventsForProject(lane).aggregate_events.map((row) => {
+    const event = rewrite(row.event);
+    delete event.policy_version;
+    if (event.kind === "dispatch") delete event.process_review_event_id;
+    if (event.kind === "disposition") delete event.same_mechanism_repeated;
+    const legacy = stamped(event);
+    remap.set(row.event_id, legacy.event_id);
+    return legacy;
+  });
+  const third = disposed[2];
+  const declaration = { aggregate_controller: "aggregate_v2", task_id: "repair-task", changeset_id: "cs1",
+    disposition_event_id: remap.get(third.disposition), panel_close_event_id: remap.get(third.close),
+    next_round: 4, root_exit_event_id: remap.get(third.exit) };
+  const briefRel = "briefs/historical-round-4.md";
+  put(path.join(lane, briefRel), HISTORICAL_BYTES);
+  const { aggregate_controller, ...bound } = declaration;
+  rows.push(stamped({ type: "aggregate_v2", kind: "dispatch", ...bound, recorded_at: "2026-01-01T00:00:00.000Z",
+    session_id: "historical-orchestrator", source_round: 3, authorized_paths: paths, target_kind: "brief", target: briefRel,
+    brief_sha256: createHash("sha256").update(HISTORICAL_BYTES).digest("hex"), brief_size: Buffer.byteLength(HISTORICAL_BYTES) }));
+  const file = repairLedgerPath(lane);
+  writeFileSync(file, `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`);
+  const state = deriveAggregateRepairState(loadRepairEventsForProject(lane).aggregate_events, "repair-task");
+  assert.deepEqual([state.active_dispatch?.event_id, state.active_dispatch?.next_round, state.active_dispatch?.policy_version,
+    "process_review_event_id" in state.active_dispatch], [rows.at(-1).event_id, 4, undefined, false], "precondition: the historical row is ACCEPTED");
+  return { declaration, briefRel, olderDisposition: remap.get(disposed[1].disposition), file, dispatchId: rows.at(-1).event_id };
+}
+
+// One repair sidecar in the WRITER's checkout, then the brief write through the real guard.
+let retries = 0;
+const retry = (R, target, declaration, { taskId = "repair-task", named = target, payload, argv, env } = {}) => {
+  put(path.join(R.clone, ".claude", "brief-rung.json"), JSON.stringify({ sessionId: SID, target: named, nonce: `retry-${++retries}`,
+    dispatch_kind: "repair", task_id: taskId, repair: declaration, checks: [{ command: "c", output: "o" }] }));
+  return R.guard("guard-brief-rung.mjs", { session_id: SID, ...(payload ?? { tool_name: "Write", tool_input: { file_path: target } }) }, { argv, env });
+};
+const REVIEW_REQUIRED = /requires the exact fresh frontier process_review receipt/;
+
+function historicalRig() {
+  const R = rig();
+  config(R.clone, { worktreeRoots: [R.root], repairController: true });
+  declareAs(R.clone, SID, "repair-task");
+  const H = historicalRoundFour(R.lane);
+  return { R, H, target: path.join(R.lane, H.briefRel) };
+}
+
+test("RUNG: an accepted HISTORICAL round-four brief retry from another worktree passes, and changes nothing it should not", () => {
+  const { R, H, target } = historicalRig();
+  try {
+    const before = readFileSync(H.file, "utf8");
+    const allowed = retry(R, target, H.declaration);
+    assert.equal(allowed.denied, false, allowed.reason);
+    assert.equal(readFileSync(H.file, "utf8"), before, "the retry appends nothing to the repair ledger");
+    const rows = rungRows(R.clone).slice(-2);
+    assert.deepEqual(rows.map((r) => r.decision), ["attempt", "allow"]);
+    for (const row of rows) assert.ok(target.startsWith(row.target.split("…")[0]), `the rung row keeps the absolute target: ${row.target}`);
+    // The alias is for the legacy match only: the sidecar still has to name the ABSOLUTE target.
+    assert.match(retry(R, target, H.declaration, { named: H.briefRel }).reason, /was written for briefs\/historical-round-4\.md, not for this dispatch/);
+    // The Codex lane reaches the same verdict.
+    const codex = retry(R, target, H.declaration, { payload: patch(`*** Update File: ${target}`, "@@", "-a", "+b"),
+      argv: ["--project-dir", R.clone], env: {} });
+    assert.equal(codex.denied, false, codex.reason);
+    // (d) The allowed brief admits no source write: only a verified worker gets one.
+    const source = () => R.guard("guard-brief-rung.mjs", { session_id: "someone", tool_name: "Write", tool_input: { file_path: path.join(R.lane, "src", "x.mjs") } });
+    assert.match(source().reason, /blocked the repair source write src\/x\.mjs: this exact source path is owned by another ACTIVE repair program/);
+    declareAs(R.lane, "someone", "repair-task");
+    assert.match(source().reason, /blocked the repair source write src\/x\.mjs: this session has no typed worker-verification event/);
+    assert.equal(verifyRepairWorkerWrite({ task_id: "repair-task", session_id: "someone", target: "src/x.mjs" },
+      { projectRoot: R.lane }).state, "repair-worker-verification-missing");
+  } finally { R.cleanup(); }
+});
+
+test("RUNG: changed historical brief bytes get no retry from another worktree, no confirm and no worker authority", () => {
+  const { R, H, target } = historicalRig();
+  try {
+    const worker = recordWorkerVerification({ task_id: "repair-task", repair_dispatch_event_id: H.dispatchId },
+      { projectRoot: R.lane, sessionId: "builder-session" });
+    assert.equal(worker.ok, true, worker.state);
+    const write = () => verifyRepairWorkerWrite({ task_id: "repair-task", session_id: "builder-session", target: "src/x.mjs" }, { projectRoot: R.lane });
+    assert.equal(write().ok, true, "precondition: the verified worker holds authority while the bytes match");
+    // Same size first, so only the digest can tell; then a different size.
+    for (const changed of [HISTORICAL_BYTES.replace("4", "5"), `${HISTORICAL_BYTES}more\n`]) {
+      put(target, changed);
+      const denied = retry(R, target, H.declaration);
+      assert.equal(denied.denied, true, `changed bytes: ${JSON.stringify(changed)}`);
+      assert.match(denied.reason, REVIEW_REQUIRED);
+      assert.equal(confirmRepairBrief({ declaration: H.declaration, brief_path: H.briefRel },
+        { projectRoot: R.lane, sessionId: "orchestrator" }).state, "aggregate-process-review-required");
+      assert.deepEqual([write().ok, write().state], [false, "repair-brief-changed"]);
+    }
+  } finally { R.cleanup(); }
+});
+
+test("RUNG: the historical retry alias reaches no other path, task, disposition, missing or linked file, or unverified place", () => {
+  const { R, H, target } = historicalRig();
+  try {
+    const refused = (label, verdict, why = REVIEW_REQUIRED) => {
+      assert.equal(verdict.denied, true, label);
+      assert.match(verdict.reason, why, label);
+    };
+    const other = path.join(R.lane, "briefs", "other.md");
+    put(other, HISTORICAL_BYTES);
+    refused("another path with the same bytes", retry(R, other, H.declaration));
+    refused("another worktree without the file", retry(R, path.join(R.far, H.briefRel), H.declaration));
+    refused("another task", retry(R, target, { ...H.declaration, task_id: "other-task" }, { taskId: "other-task" }), /blocked the brief write/);
+    refused("a task the writer does not declare", retry(R, target, H.declaration, { taskId: "other-task" }), /does not match the current task-lane declaration/);
+    refused("another disposition", retry(R, target, { ...H.declaration, disposition_event_id: H.olderDisposition }), /cannot dispatch this brief/);
+    refused("another root exit", retry(R, target, { ...H.declaration, root_exit_event_id: "a".repeat(64) }), /root-kind dispatch/);
+    refused("a named process review", retry(R, target, { ...H.declaration, process_review_event_id: "b".repeat(64) }));
+    // Unverified places: a plain folder, and ANOTHER repository's worktree, under a declared root,
+    // each holding the same relative path with the same bytes.
+    const foreign = path.join(R.root, "foreign");
+    git(R.other, "worktree", "add", "-q", "-b", "foreign", foreign);
+    for (const dir of [path.join(R.root, "plain"), foreign]) {
+      put(path.join(dir, H.briefRel), HISTORICAL_BYTES);
+      refused(`unverified ${dir}`, retry(R, path.join(dir, H.briefRel), H.declaration));
+    }
+    // A send is never a brief retry.
+    refused("a send", R.guard("guard-brief-rung.mjs", { session_id: SID, tool_name: "mcp__x__send_message", tool_input: { session_id: "dest" } }),
+      /blocked this cross-session send/);
+    rmSync(target);
+    refused("the file is missing", retry(R, target, H.declaration));
+    // A link at the stored path: the write lands on the link's destination, which is another path.
+    symlinkSync(other, target);
+    refused("the stored path is a link", retry(R, target, H.declaration, { named: other }));
+    rmSync(target);
+    mkdirSync(target);
+    refused("the stored path is a directory", retry(R, target, H.declaration));
+    rmSync(target, { recursive: true });
+    put(target, HISTORICAL_BYTES);
+    assert.equal(retry(R, target, H.declaration).denied, false, "and the restored file passes again");
   } finally { R.cleanup(); }
 });
 

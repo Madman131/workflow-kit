@@ -134,8 +134,12 @@ export function repairDeclarationState(sidecar, { events, aggregateEvents = [], 
     return { ok: true, repair: null };
   }
   if (!isPlainObject(sidecar.repair)) return { ok: false, state: "repair-declaration-malformed" };
+  // Only a brief placed in ANOTHER VERIFIED WORKTREE has a second name, its path there, and only the
+  // historical-retry match reads it. Every other check keeps the absolute `target`.
+  const place = dispatch?.place;
   const validated = validateRepairDispatch(sidecar.repair, {
     events, aggregateEvents, taskId, targetKind: dispatch?.kind, target: dispatch?.target,
+    legacyAlias: place?.kind === "other-worktree" ? { checkout: place.worktree, path: place.worktreeRel } : null,
   });
   return validated.ok
     ? { ok: true, repair: validated.repair, repairValidation: validated }
@@ -303,7 +307,8 @@ function ownerLocator({ root, patchBase, declaredRoots }) {
 // worktree is judged as an unverified place already is: against the writer's root, named by its
 // absolute path. Source writes are never passed through here.
 function dispatcherPlace(place, root) {
-  return place.kind === "worktree" ? { kind: "other-worktree", at: root, rel: place.abs, worktree: place.at } : place;
+  return place.kind === "worktree"
+    ? { kind: "other-worktree", at: root, rel: place.abs, worktree: place.at, worktreeRel: place.rel } : place;
 }
 
 // What a deny adds so the author fixes the right checkout's files.
