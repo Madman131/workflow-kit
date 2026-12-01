@@ -64,6 +64,7 @@
 #   scripts/codex-gate.sh -o verdict.txt -m gpt-6.2-sol -e high -f prompt.txt       # FULL cold pass
 #   scripts/codex-gate.sh -o verdict.txt -m gpt-6.2-astra -e xhigh -f prompt.txt    # highest stakes only
 #   scripts/codex-gate.sh -o r2.txt -m gpt-6.2-sol -e high -C "$PWD" --resume "$(cat verdict.txt.thread)" -f delta.txt
+#   (On a warm round pass the same -m and -e as the cold pass: without -m the resume runs the default model, so an Astra pass would resume as Sol.)
 #   Without -m the model is current.codex.standard in scripts/kit-models.json (unreadable ⇒ exit 2).
 #
 # Exit: 0 = a receipt-verified verdict in OUT that ALSO states an explicit GO/NO-GO decision and a claimed
