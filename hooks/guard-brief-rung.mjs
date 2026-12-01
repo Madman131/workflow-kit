@@ -134,16 +134,8 @@ export function repairDeclarationState(sidecar, { events, aggregateEvents = [], 
     return { ok: true, repair: null };
   }
   if (!isPlainObject(sidecar.repair)) return { ok: false, state: "repair-declaration-malformed" };
-  // Only a brief placed in ANOTHER VERIFIED WORKTREE has a second name, its path there, and only the
-  // historical-retry match reads it. Every other check keeps the absolute `target`.
-  // The alias is decided on the bytes the write will LEAVE, so it needs a Write payload whose content the guard can read (`place.content`),
-  // and a path spelled physically (a write through a link is never aliased). Edit, MultiEdit, NotebookEdit, apply_patch and any
-  // payload whose final content cannot be read carry no content, so they get no alias.
-  const place = dispatch?.place;
   const validated = validateRepairDispatch(sidecar.repair, {
     events, aggregateEvents, taskId, targetKind: dispatch?.kind, target: dispatch?.target,
-    legacyAlias: place?.kind === "other-worktree" && place.content && !place.viaLink
-      ? { checkout: place.worktree, path: place.worktreeRel, content: place.content } : null,
   });
   return validated.ok
     ? { ok: true, repair: validated.repair, repairValidation: validated }
@@ -297,11 +289,7 @@ function ownerLocator({ root, patchBase, declaredRoots }) {
       const text = String(target);
       const landing = physicalPath(path.isAbsolute(text) ? text : `${patchBase}${path.sep}${text}`);
       const owner = landing.ok ? resolveOwner(repo, landing.path, declaredRoots) : null;
-      if (owner?.kind === "worktree") {
-        // `viaLink`: the spelled path is not the physical one, so a link (or a case or `/tmp` alias) was crossed to reach this checkout.
-        const spelled = path.isAbsolute(text) ? path.resolve(text) : path.resolve(patchBase, text);
-        return { kind: "worktree", at: owner.root, rel: posix(owner.rel), abs: landing.path, viaLink: spelled !== landing.path };
-      }
+      if (owner?.kind === "worktree") return { kind: "worktree", at: owner.root, rel: posix(owner.rel), abs: landing.path };
       if (owner?.kind === "unverified") return { kind: "unverified", at: root, rel: landing.path, within: posix(owner.rel) };
     } catch {
       // A crashed PreToolUse hook does not block: an unplaceable target is judged, never skipped.
@@ -314,16 +302,8 @@ function ownerLocator({ root, patchBase, declaredRoots }) {
 // Where a BRIEF's rung is judged. The rung is the dispatcher's obligation, so a brief in another
 // worktree is judged as an unverified place already is: against the writer's root, named by its
 // absolute path. Source writes are never passed through here.
-function dispatcherPlace(place, root, content = null) {
-  return place.kind === "worktree"
-    ? { kind: "other-worktree", at: root, rel: place.abs, worktree: place.at, worktreeRel: place.rel, viaLink: place.viaLink, content } : place;
-}
-
-// What a Claude `Write` will leave on disk: its `content` as UTF-8, hashed. null for every other tool and for a content that is not a string.
-function writtenContent(input) {
-  if (input?.tool_name !== "Write" || typeof input?.tool_input?.content !== "string") return null;
-  const bytes = Buffer.from(input.tool_input.content, "utf8");
-  return { sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length };
+function dispatcherPlace(place, root) {
+  return place.kind === "worktree" ? { kind: "other-worktree", at: root, rel: place.abs, worktree: place.at } : place;
 }
 
 // What a deny adds so the author fixes the right checkout's files.
@@ -713,7 +693,7 @@ export function main({ stdin = process.stdin, cwd = process.cwd(), emit = emitDe
           if (isSource) sourceTargets.push(place);
         } else if (isBriefAt(place, governing.briefPathDirs)) {
           // One rung per brief. Its target is repo-relative in the project and absolute anywhere else.
-          const brief = dispatcherPlace(place, root, writtenContent(input));
+          const brief = dispatcherPlace(place, root);
           if (!seen.has(brief.rel)) { seen.add(brief.rel); dispatches.push({ kind: "brief", target: brief.rel, place: brief }); }
         } else if (isSource) {
           sourceTargets.push(place);

@@ -1869,23 +1869,6 @@ function exactLegacyAggregateDispatchRetry(state, declaration, target, brief = n
   return active;
 }
 
-// v2.49.0: a brief in ANOTHER verified worktree is dispatched under its absolute path, while a historical row
-// stored it repo-relative. `alias` ({ checkout, path, content: { sha256, size } }) lets this ONE match also try that
-// path, and only when the bytes the write will LEAVE (the Write payload's content, hashed by the guard) are the
-// accepted ones: a guard runs before the write, so the bytes on disk now decide nothing. The matcher skips its byte
-// check when it gets no brief, so a missing or malformed content never reaches it. The path must be repo-relative and
-// must not name a link, a directory or any other non-regular file that already exists.
-function aliasedLegacyAggregateDispatchRetry(state, declaration, alias) {
-  const c = alias?.content;
-  if (!alias || !plain(c) || !ID64.test(c.sha256 || "") || !Number.isSafeInteger(c.size) || c.size < 0) return null;
-  if (!strings([alias.path], { paths: true, itemMax: 500 }) || !text(alias.checkout, 4096)) return null;
-  try {
-    const st = lstatSync(path.join(alias.checkout, alias.path));
-    if (!st.isFile() || st.isSymbolicLink()) return null;
-  } catch (e) { if (!(e && e.code === "ENOENT")) return null; }
-  return exactLegacyAggregateDispatchRetry(state, declaration, alias.path, c);
-}
-
 function addedExactPaths(previous, next) {
   const accepted = new Set(previous);
   return next.filter((candidate) => !accepted.has(candidate)).sort();
@@ -2802,7 +2785,7 @@ export function recordRepairClose(input, { projectRoot, sessionId, now = new Dat
 }
 
 export function validateAggregateDispatch(declaration,
-  { aggregateEvents, standardEvents = [], taskId, targetKind, target, allowLegacyRetry = true, legacyAlias = null }) {
+  { aggregateEvents, standardEvents = [], taskId, targetKind, target, allowLegacyRetry = true }) {
   if (!plain(declaration) || declaration.aggregate_controller !== AGGREGATE_EVENT_TYPE ||
       declaration.task_id !== taskId || !text(declaration.changeset_id, 120) ||
       !ID64.test(declaration.disposition_event_id || "") || !ID64.test(declaration.panel_close_event_id || "") ||
@@ -2826,8 +2809,7 @@ export function validateAggregateDispatch(declaration,
     return { ok: false, state: "aggregate-root-exit-unexpected" };
   }
   const legacyRetry = allowLegacyRetry
-    ? exactLegacyAggregateDispatchRetry(state, declaration, target) ??
-      aliasedLegacyAggregateDispatchRetry(state, declaration, legacyAlias) : null;
+    ? exactLegacyAggregateDispatchRetry(state, declaration, target) : null;
   if (legacyRetry) return { ok: true, state, legacy_retry: legacyRetry,
     repair: { ...declaration, source_round: disposition.round,
       authorized_paths: [...disposition.authorized_paths],
@@ -2860,11 +2842,10 @@ export function validateAggregateDispatch(declaration,
     process_review_event_id: processReview?.event_id ?? null }, target_kind: targetKind, target };
 }
 
-export function validateRepairDispatch(declaration,
-  { events, aggregateEvents = [], taskId, targetKind, target, legacyAlias = null }) {
+export function validateRepairDispatch(declaration, { events, aggregateEvents = [], taskId, targetKind, target }) {
   if (declaration?.aggregate_controller === AGGREGATE_EVENT_TYPE) {
     return validateAggregateDispatch(declaration, {
-      aggregateEvents, standardEvents: events, taskId, targetKind, target, legacyAlias,
+      aggregateEvents, standardEvents: events, taskId, targetKind, target,
     });
   }
   if (!plain(declaration) || declaration.task_id !== taskId || !text(declaration.changeset_id, 120) ||
