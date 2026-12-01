@@ -98,10 +98,14 @@ test("rules 8 and 9 ship in the GENERATED Owner contract and in the INSTALLED /h
     // the shipped file, so an unflattened pin would be pinning typography and would go red on a
     // reflow that changed no rule. (Same reasoning as tests/gating-doctrine.test.mjs's `read`.)
     const flat = doc.replace(/\s+/g, " ");
-    const rule8 = /^8\. \*\*Questions and recommendations never blend in\.\*\*([\s\S]*?)(?=^9\. )/m.exec(doc);
+    // v2.49.0 re-pin: rule 8 is the ask rule of the four-part layout. Two labels remain; the retired five are gone from it.
+    const rule8 = /^8\. \*\*Questions and recommendations never blend in: every ask lives in `## Needs you` \(rule 10\), and only there\.\*\*([\s\S]*?)(?=^9\. )/m.exec(doc);
     assert.ok(rule8, "the generated contract carries rule 8");
-    for (const lead of ["**QUESTION:**", "**RECOMMENDATION:**", "**DECISION NEEDED:**", "**ACTION NEEDED:**"]) {
+    for (const lead of ["**AUTHORIZATION NEEDED:**", "**ACTION NEEDED:**"]) {
       assert.ok(rule8[0].includes(lead), `rule 8 names the ${lead} lead verbatim — the label IS the rule`);
+    }
+    for (const gone of ["**QUESTION:**", "**RECOMMENDATION:**", "**DECISION NEEDED:**", "KIT GAP-ACTION NEEDED"]) {
+      assert.ok(!rule8[0].includes(gone), `rule 8 no longer teaches ${gone}`);
     }
 
     // ---- rule 9 (v2.6.0): brevity and structure as a STANDING default, not a permission.
@@ -190,13 +194,16 @@ test("rules 8 and 9 ship in the GENERATED Owner contract and in the INSTALLED /h
       "the contract states that it binds chat replies, and states it BEFORE rule 1");
 
     assert.doesNotMatch(doc, /^11\. /m, "the rules stop at 10 (v2.46.0 added the divider) — a duplicate would renumber silently");
-    assert.equal((doc.match(/^10\. \*\*End every stop with the divider\.\*\*/gm) || []).length, 1, "rule 10 is the divider, exactly once");
-    // The labels alone are not the rule. Pin both the nonauthorization bullet shape and the
-    // authorization block order so neither can disappear while the labels remain.
-    assert.match(rule8[0], /bold, standalone bulleted line led by/,
-      "other questions and decisions still require a bold standalone bullet");
-    assert.match(rule8[0], /\*\*AUTHORIZATION NEEDED\*\*[\s\S]*?\*\*Rule #1:\*\*[\s\S]*?\*\*KISS \/ Root cause:\*\*[\s\S]*?\*\*Zoom Out:\*\*[\s\S]*?\*\*My recommendation:/,
-      "rule 8 states the authorization request shape, not only the labels");
+    assert.equal((doc.match(/^10\. \*\*Lay out every message in four parts\.\*\*/gm) || []).length, 1, "rule 10 is the four-part layout, exactly once");
+    // The labels alone are not the rule. Pin the shape of one ask (rule 8) and the place the screen now lives (rule 10, part 4).
+    assert.match(rule8[0].replace(/\s+/g, " "), /\*\*One ask\*\* is a bold plain question, the exact reply to type, and one line of why that carries your recommendation\./,
+      "rule 8 states the shape of one ask, not only the labels");
+    assert.doesNotMatch(rule8[0], /\*\*Rule #1:\*\*|\*\*KISS \/ Root cause:\*\*|\*\*Zoom Out:\*\*/,
+      "the three-line screen moved out of rule 8");
+    const rule10 = /^10\. \*\*Lay out every message in four parts\.\*\*([\s\S]*?)(?=^\*\*Alex's shorthand)/m.exec(doc);
+    assert.ok(rule10, "the generated contract carries rule 10");
+    assert.match(rule10[0], /## Compliance check[\s\S]*?\*\*Rule #1:\*\*[\s\S]*?\*\*KISS \/ Root cause:\*\*[\s\S]*?\*\*Zoom Out:\*\*/,
+      "rule 10 carries the screen, in order, under the Compliance check");
 
     // The count sweep, made mechanical on the GENERATED side: the claim in the release note is that
     // no artifact an adopter receives states a rule TOTAL, so a later edit that reintroduces one

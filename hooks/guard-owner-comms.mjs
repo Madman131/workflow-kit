@@ -26,8 +26,9 @@
 // same words in the closing message mean the answer is narrating work instead of reporting it.
 //   1. NARRATION in the final message — announcing work rather than stating the result.
 //   2. SIZE MISMATCH — a short question answered at length.
-//   3. THE DIVIDER (v2.46.0, rule 10) — the final message of a MAIN-session turn must end with the one-line divider
-//      `*******INFORMATION FOR <OWNER>********` (the legacy two-line form is still accepted in v2.46.0 only): the Owner reads only what is below it. It reads the
+//   3. THE DIVIDER (v2.46.0, rule 10) — the final message of a MAIN-session turn must carry the one-line divider
+//      `*******INFORMATION FOR <OWNER>********` (the legacy two-line form is still accepted in v2.46.0 only): the Owner reads only what is below it. Since
+//      v2.49.0 rule 10 lays the message out in four parts and the message ENDS with its Compliance check, not with the divider; this hook checks only that the divider is there. It reads the
 //      payload's `last_assistant_message`, not the transcript, and runs only when ALL hold:
 //      `hook_event_name` is "Stop" (SubagentStop is its own event), the payload has no `agent_id`, and
 //      `stop_hook_active` is an explicit `false`. It keys NEVER on `agent_type`: a main session started with
@@ -344,11 +345,11 @@ export function hasOwnerDivider(text, ownerName) {
 export function dividerReason(ownerName) {
   const who = String(ownerName);
   return `OWNER DIVIDER MISSING (core/OWNER_COMMS.md rule 10). ${who} reads ONLY what is below the divider in the LAST message of a turn, and your final message has none. ` +
-    `A Stop hook cannot retract it, so send ONE follow-up that stands on its own and ENDS with the one-line divider *******INFORMATION FOR ${who.toUpperCase()}******** ` +
-    `(7 asterisks, the text in capitals, 8 asterisks), then four headings: Status (one line); What happened (outcomes); ` +
-    "What you need to know (everything that still matters, repeated in full, never \"as I said above\"); What I need from you " +
-    "(every ask numbered 1, 2, 3 across the section, each on its own bold rule-8 label such as **DECISION NEEDED:**, options lettered a), b), c) inside one ask, " +
-    "a command in its own code block; or write **Nothing needed from you.**), or, if nothing has changed since your last message, the divider and the single line **No change since my last message.** This fires once per turn.";
+    `A Stop hook cannot retract it, so send ONE follow-up that stands on its own and is laid out as rule 10 says: the one-line divider *******INFORMATION FOR ${who.toUpperCase()}******** ` +
+    `(7 asterisks, the text in capitals, 8 asterisks); under it a summary of at most five bullets (outcomes in plain words, the point of each in bold, anything still true that ${who} must keep in mind, and no asks); ` +
+    "then a --- line and ## Needs you (every ask, each a bold plain question with the exact reply to type, numbers permanent, options lettered a), b), c), " +
+    "a command in its own code block; or write **Nothing needed from you.**); then a --- line and ## Compliance check (Rule #1, KISS / Root cause, Zoom Out, one plain sentence each), which is the last thing in the message. " +
+    "If nothing has changed since your last message, write the divider and the single line **No change since my last message.** and nothing else. This fires once per turn.";
 }
 
 function main(raw) {
@@ -452,8 +453,8 @@ function main(raw) {
       reasons.map((r) => `  • ${r}`).join("\n") +
       "\nKeep every fact, caveat, risk and ask — a blocker is never 'detail'. Cut the narration and the " +
       "unrequested inventory; offer it in one clause. Do not apologise or explain the correction; just send the better answer." +
-      (dividerOwed ? `\n${dividerReason(contract.ownerName)} Make it ONE follow-up that fixes both and ends with that section.`
-        : `\nYour follow-up becomes the last message and is not re-checked, so it must END with the rule 10 divider section: *******INFORMATION FOR ${contract.ownerName.toUpperCase()}********, then Status, What happened, What you need to know, What I need from you.`),
+      (dividerOwed ? `\n${dividerReason(contract.ownerName)} Make it ONE follow-up that fixes both and is laid out that way.`
+        : `\nYour follow-up becomes the last message and is not re-checked, so it must be laid out as rule 10 says: *******INFORMATION FOR ${contract.ownerName.toUpperCase()}********, then the summary, ## Needs you, and ## Compliance check last.`),
   }));
   process.exit(0);
 }

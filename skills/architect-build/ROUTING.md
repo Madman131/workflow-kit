@@ -55,7 +55,7 @@ baseline, access, risk and budget. Examples—never an allowlist—include direc
 model/seat choice, tier/wording and approved-provider routing. PM is sole execution chain,
 proceeds automatically on covered work, and returns concrete conflicts.
 
-A kit gap is never a project dependency. Report it once under `KIT GAP-ACTION NEEDED`; never design, build or co-design the kit fix inside a project chip or with a kit thread. The project continues covered work, holds only the blocked action, or proceeds under an Owner-owned recorded exception.
+A kit gap is never a project dependency. Report it once as an `**ACTION NEEDED:**` ask (the Owner forwards it to the Workflow-Kit Architect); never design, build or co-design the kit fix inside a project chip or with a kit thread. The project continues covered work, holds only the blocked action, or proceeds under an Owner-owned recorded exception.
 
 Within recorded delegation, Principal evaluates blueprint, Rule #1, KISS, Zoom Out, root cause, alternatives;
 decides proceed/simplify/defer/stop/escalate. For proceed/simplify, Principal
@@ -68,7 +68,7 @@ Principal's: wording, tier, flags, seats, dispositions, waivers, caps, sequencin
 frozen packet with redacted context, never publication, messaging, live data, secrets, or
 unrelated export. Principal evidence is not Owner evidence or a review verdict.
 
-Owner authorization form: `core/OWNER_COMMS.md` rule 8 alone; delegated work proceeds.
+Owner authorization form: `core/OWNER_COMMS.md` rules 8 and 10 alone; delegated work proceeds.
 
 A required unavailable review follows `core/REVIEW.md` § Required-review availability route and its mirror.
 

@@ -494,7 +494,7 @@ test("reserved decisions route through the PM without a portable mirror", () => 
     "§ Routing gives rejected methods one Principal diagnosis before the unresolved Owner exception");
   assert.match(body, /A chip routes\s+those calls through PM using `CONSULT:` or `RULING NEEDED:`/,
     "§ Routing keeps chip-to-PM consultation distinct from Owner-facing form");
-  assert.match(body, /core\/OWNER_COMMS\.md` rule 8, not mirrored here/,
+  assert.match(body, /core\/OWNER_COMMS\.md` rules 8 and 10, not mirrored here/,
     "§ Routing points to the canonical generated Owner-facing source");
   assert.match(brief, /EXAMPLES, not a closed set/,
     "CHIP_BRIEF must key the carve-out to what the TARGET REPO reserves, never to a shipped count");
@@ -506,11 +506,11 @@ test("reserved decisions route through the PM without a portable mirror", () => 
     "the Owner role row must POINT at § Routing rather than restate the reserved set — a restated list is a mirror that goes stale");
 });
 
-test("the Owner-facing label rule has one canonical generated source", () => {
+test("the Owner-facing ask and layout rules have one canonical generated source", () => {
   const body = readFileSync(BODY, "utf8");
   const brief = readFileSync(path.join(KIT, "skills", "orchestrate", "CHIP_BRIEF.md"), "utf8");
   for (const [name, text] of [["body", body], ["brief", brief]]) {
-    assert.match(text, /core\/OWNER_COMMS\.md` rule 8/, `${name} routes Owner-facing form to generated rule 8`);
+    assert.match(text, /core\/OWNER_COMMS\.md` rules 8 and 10/, `${name} routes Owner-facing form to generated rules 8 and 10`);
     assert.doesNotMatch(text, /`QUESTION:`|`RECOMMENDATION:`|`DECISION NEEDED:`/,
       `${name} does not hand-maintain a partial Owner-facing label mirror`);
   }

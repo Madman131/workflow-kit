@@ -88,9 +88,11 @@ test("a block names the thread and the four fields, and fires ONCE: stop_hook_ac
   const reason = blocks(stop(dir, lines, "The question is pending."));
   assert.ok(reason.includes(F.ARCHITECT), "names the delegating thread id");
   assert.match(reason, /STOP: <reason>; next action: <action>; actor: <who must act>/, "reason, next action, who must act");
-  assert.match(reason, /\*\*DECISION NEEDED:\*\*.*\*\*AUTHORIZATION NEEDED\*\*/, "the Owner ask under a rule-8 label");
-  assert.match(reason, /\*\*KIT GAP-ACTION NEEDED:\*\*/, "the forced reply names the KIT GAP label too (v2.41.0)");
-  assert.match(reason, /END the message with it/);
+  // v2.49.0: the forced reply teaches the four-part layout, never "end with the ask" and never the retired labels.
+  assert.match(reason, /under `## Needs you` in the rule-10 layout/, "the Owner ask goes under Needs you");
+  assert.match(reason, /opens with \*\*AUTHORIZATION NEEDED:\*\* or \*\*ACTION NEEDED:\*\*/, "and says what clears a label reason");
+  assert.match(reason, /The message ends with its Compliance check, not with the ask/);
+  assert.doesNotMatch(reason, /END the message with it|KIT GAP-ACTION NEEDED|\*\*DECISION NEEDED:\*\*|\*\*QUESTION:\*\*/, "no old-layout instruction survives");
   // The "Send thread …" line names the thread even when only trigger (b) fired.
   const askOnly = [...start(), F.delegation(T1, F.ARCHITECT), F.sent(T1, F.ARCHITECT), F.asyncAsk(T1, CALL), F.asyncAck(T1, CALL)];
   assert.ok(blocks(stop(dir, askOnly, "Pending.")).includes(`Send thread ${F.ARCHITECT} one message`), "the send instruction names the thread");
@@ -158,10 +160,10 @@ test("trigger (b): an async Owner ask with no recorded answer needs a rule-8 lab
   blocks(stop(dir, ask, "Plain text. DECISION NEEDED: not bold, not a line start"));        // a bare mention is not a label
 }));
 
-test("trigger (c): an unanswered labeled ask stays LAST — the final message must END with a rule-8 label", () => withDir((dir) => {
+test("trigger (c): an unanswered labeled ask stays LAST — a final with no divider must END with a rule-8 label", () => withDir((dir) => {
   const earlier = [F.agentsMd(T0), F.taskStarted(T0), F.assistant(T0, "Reviews done.\n\n**DECISION NEEDED:** Authorize the Astra process review?"), F.taskStarted(T1), F.agentsMd(T1), F.envContext(T1)];
   const reason = blocks(stop(dir, earlier, "No change: the recorded authorization blocker remains."));   // POSITIVE: a heartbeat-style status
-  assert.match(reason, /does not END with a rule-8 label/);
+  assert.match(reason, /carries no Owner divider \(rule 10\) and does not end with a rule-8 label/);
   allows(stop(dir, earlier, "No change.\n\n**DECISION NEEDED:** Authorize the Astra process review?"), "NEGATIVE: re-ends with the ask");
   allows(stop(dir, earlier, "No change.\n\n- **ACTION NEEDED:** run the handed-over command\n  then reply done"), "a bulleted label paragraph counts");
   allows(stop(dir, earlier, "No change.\n\n**KIT GAP-ACTION NEEDED:** forward the gap to the Workflow-Kit Architect"), "(c) NEGATIVE: a final that ENDS with a KIT GAP-ACTION NEEDED label passes (v2.41.0)");

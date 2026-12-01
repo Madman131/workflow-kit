@@ -57,7 +57,8 @@
 //       (c) stays silent for it.
 //
 //   (c) (v2.46.0, D-267) now applies ONLY to a final with NO divider: a final WITH one (the Owner's own, once a contract loads; else any name) is
-//       governed by rule 10, whose no-repeat clause says an unchanged ask is not re-listed. A numbered ask (`1. **DECISION NEEDED:** …`,
+//       governed by rule 10, which lays the whole message out (since v2.49.0 the asks sit under `## Needs you` and the message ends with its
+//       Compliance check, so a correct final never "ends with a label"). The label forms below are the OLD and the new ones: a numbered ask (`1. **DECISION NEEDED:** …`,
 //       `2) **ACTION NEEDED:** …`, `**1) DECISION NEEDED:**`) counts as a label line. When (d) blocks in the same stop, (c)'s reason is dropped;
 //       (a) and (b) still combine with (d). (b) is unchanged: an async ask made this turn is a NEW ask.
 //   (d) (v2.46.0, rule 10) the final message of an OWNER-FACING session has no `INFORMATION FOR <Owner>` divider. It runs only when: its own off
@@ -76,8 +77,9 @@ import { fileURLToPath } from "node:url";
 const ALLOW = () => process.exit(0);
 const MAX_BYTES = 64 * 1024 * 1024;   // a real day-long PM rollout is ~15 MB; a larger one is read from its tail, and a missing turn start fails open
 
-// A rule-8 label opens a (possibly bulleted) line. AUTHORIZATION NEEDED carries no colon in its rule-8 form. KIT GAP-ACTION NEEDED
-// (v2.41.0) is the Owner's label for a defect in the installed kit; it is an Owner action until forwarded, so it counts like the others.
+// A rule-8 label opens a (possibly bulleted) line. Since v2.49.0 rule 8 has only `**AUTHORIZATION NEEDED:**` and `**ACTION NEEDED:**`; this
+// pattern still accepts the older rule-8 labels too (no logic change), so a transcript from before v2.49.0 reads as it did. AUTHORIZATION NEEDED
+// carries no colon in its old form. KIT GAP-ACTION NEEDED (v2.41.0) was the label for a defect in the installed kit; a kit gap is now an ACTION NEEDED ask.
 // v2.46.0: a numbered ask also opens one: an ordered marker before the bold (`1. **…`, `2) **…`) or a number inside it (`**1) …`).
 const LABEL_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\*\*[ \t]*(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|DECISION NEEDED|KIT GAP-ACTION NEEDED|ACTION NEEDED|QUESTION)\b/m;
 
@@ -187,8 +189,8 @@ export function scan(text) {
 }
 
 // EXPORTED for the test. Returns the list of reasons the stop owes a notice (empty ⇒ allow).
-// (c) applies ONLY to a final with NO divider: a final WITH one is governed by rule 10 (D-267: an unchanged ask is not repeated).
-export const C_REASON = "an earlier labeled Owner ask is still unanswered and your final message does not END with a rule-8 label";
+// (c) applies ONLY to a final with NO divider: a final WITH one is governed by rule 10 (D-267).
+export const C_REASON = "an earlier labeled Owner ask is still unanswered and your final message carries no Owner divider (rule 10) and does not end with a rule-8 label";
 export function evaluate(sc, finalText, ownerName, lastIdx) {
   const reasons = [];
   const ts = sc.turnStart;
@@ -199,7 +201,7 @@ export function evaluate(sc, finalText, ownerName, lastIdx) {
   }
   const unanswered = sc.asks.filter((a) => a.i > ts && !sc.owners.some((o) => o > a.i));
   if (unanswered.length && !hasLabel(finalText)) {
-    reasons.push("this turn asked the Owner through request_user_input_async (an acknowledgement is not an answer) and your final message carries no rule-8 label");
+    reasons.push("this turn asked the Owner through request_user_input_async (an acknowledgement is not an answer) and your final message carries no line opening with a rule-8 label (**AUTHORIZATION NEEDED:** or **ACTION NEEDED:**, or an older one)");
   }
   const earlierAsk = [...sc.finals].reverse().find((f) => f.i < ts && hasLabel(f.text));
   if (earlierAsk && !sc.owners.some((o) => o > earlierAsk.i) && !hasDividerLine(finalText, ownerName, lastIdx) && !endsWithLabel(finalText)) {
@@ -214,7 +216,7 @@ export function blockReason({ reasons, thread }, extra = []) {
     "STOP NOTICE OWED (workflow-kit sensor; it fires once). Before you end this turn:",
     ...reasons.map((r) => `- ${r}.`),
     `- Send ${to} one message: \`STOP: <reason>; next action: <action>; actor: <who must act>\`, unless the work is fully closed and you say so.`,
-    "- Put any Owner ask in your FINAL message under a bold rule-8 label (**DECISION NEEDED:**, **ACTION NEEDED:**, **QUESTION:**, **KIT GAP-ACTION NEEDED:** or **AUTHORIZATION NEEDED**) and END the message with it, never only in an async question tool.",
+    "- Put any Owner ask in your FINAL message, under `## Needs you` in the rule-10 layout, never only in an async question tool. A reason above that names a rule-8 label clears only when a line of the message opens with **AUTHORIZATION NEEDED:** or **ACTION NEEDED:**. The message ends with its Compliance check, not with the ask.",
     ...extra,
     "Then end the turn.",
   ].join("\n");
@@ -276,7 +278,7 @@ async function main(raw) {
   const o = await loadOwner(ev);   // once, before evaluate: (c) uses the Owner-specific divider when a contract loads
   const verdict = evaluate(sc, finalText, o.contract ? o.contract.ownerName : undefined, o.g ? o.g.lastDividerIndex : undefined);
   const divider = dividerOwed(ev, sc, o);
-  // When (d) blocks too, drop (c): the divider section governs the ask under rule 8's no-repeat clause. (a) and (b) still combine with (d).
+  // When (d) blocks too, drop (c): the divider instruction governs where the ask goes (rule 10). (a) and (b) still combine with (d).
   if (divider) verdict.reasons = verdict.reasons.filter((r) => r !== C_REASON);
   if (!verdict.reasons.length && !divider) return ALLOW();
   // Only (d): its text alone, with no "send thread X a STOP notice" lines. (a)-(c) as well: today's lines unchanged plus the divider instruction.

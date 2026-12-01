@@ -23,7 +23,9 @@ const SENSOR = path.join(KIT, "hooks", "sensor-stop-notice.mjs");
 const T1 = "01a0f4b0-ddaa-7820-ae21-1a5b2b480dc0", T0 = "01a0f490-e119-75c3-b726-41d2c914c51c", CALL = "call_CVaRgrUcdfM4FMOHnSWkUTF7";
 const STARS = "*********************";
 const ONE = "*******INFORMATION FOR JOSH********";
-const SECTION = [ONE, "", "**Status:** Done", "", "**What happened**", "- built it", "", "**Nothing needed from you.**"].join("\n");
+// v2.49.0: the four-part layout (rule 10). Everything below the progress notes of a minimal correct final.
+const SECTION = [ONE, "", "- **The build is done.** It works.", "", "---", "", "## Needs you", "", "**Nothing needed from you.**", "", "---", "", "## Compliance check", "",
+  "- **Rule #1:** the user asked for it.", "- **KISS / Root cause:** the smallest change.", "- **Zoom Out:** worth it, and it stops here."].join("\n");
 
 function cleanEnv(extra = {}) {
   const e = { ...process.env };
@@ -103,9 +105,10 @@ test("predicate: absent when there is no asterisk line, only an inline mention, 
   assert.equal(hasOwnerDivider(`${STARS}\nINFORMATION FOR AXB`, "A.B"), false);
 });
 
-test("dividerReason names the rule, the Owner in capitals, the four headings, numbering, lettering and the empty case", () => {
+test("dividerReason names the rule, the Owner in capitals, the four parts, permanent numbers, lettering, the empty case and the no-change line", () => {
   const r = dividerReason("Josh");
-  for (const needle of ["rule 10", ONE, "LAST message", "ONE follow-up", "Status", "What happened", "What you need to know", "What I need from you", "numbered 1, 2, 3", "a), b), c)", "Nothing needed from you", "once per turn"]) assert.ok(r.includes(needle), needle);
+  for (const needle of ["rule 10", ONE, "LAST message", "ONE follow-up", "at most five bullets", "## Needs you", "## Compliance check", "the last thing in the message", "numbers permanent", "a), b), c)", "Nothing needed from you", "No change since my last message", "once per turn"]) assert.ok(r.includes(needle), needle);
+  for (const old of ["What happened", "What you need to know", "What I need from you", "DECISION NEEDED", "ENDS with"]) assert.ok(!r.includes(old), `the old layout is not taught: ${old}`);
   assert.ok(!r.includes("INFORMATION FOR Josh"), "capitals");
   assert.ok(!r.includes(STARS), "the retired two-line form is not taught");
 });
@@ -168,7 +171,7 @@ test("Claude lane: rule-1 narration AND no divider give ONE block carrying both"
   const reason = blocks(claudeRun(dir, { final: "Let me check the config and report back." }));
   assert.match(reason, /narrates the work/);
   assert.match(reason, /OWNER DIVIDER MISSING/);
-  assert.match(reason, /ONE follow-up that fixes both and ends with that section/);
+  assert.match(reason, /ONE follow-up that fixes both and is laid out that way/);
   // rule-1 only (divider present): the old block, no divider text.
   const only = blocks(claudeRun(dir, { final: `Let me check the config and report back.\n\n${SECTION}` }));
   assert.match(only, /narrates the work/);
@@ -258,17 +261,14 @@ const CORRECT = [
   "",
   ONE,
   "",
-  "**Status:** Waiting on you",
+  "- **The divider check is built in both lanes.** A final without it is nudged once.",
+  "- **Nothing is pushed;** the branch holds two commits.",
   "",
-  "**What happened**",
-  "- The divider check is built in both lanes.",
+  "---",
   "",
-  "**What you need to know**",
-  "- Nothing is pushed; the branch holds two commits.",
+  "## Needs you",
   "",
-  "**What I need from you**",
-  "",
-  "1. **DECISION NEEDED:** ship it as v2.46.0?",
+  "1. **Ship it as v2.49.0?** Reply `1 yes` to push, or `1 no` to hold. I recommend yes: the suite is green.",
   "   a) yes, push now",
   "   b) wait for the review",
   "",
@@ -278,7 +278,13 @@ const CORRECT = [
   "git pull --ff-only",
   "```",
   "",
-  "Reply like 1) a 2) done",
+  "---",
+  "",
+  "## Compliance check",
+  "",
+  "- **Rule #1:** the Owner reads only what is below the divider, so it must be there.",
+  "- **KISS / Root cause:** the smallest fix for a missing divider is a nudge.",
+  "- **Zoom Out:** worth one more message; it stops at presence.",
 ].join("\n");
 const WITHOUT = CORRECT.split("\n").filter((l) => l !== ONE).join("\n");
 const CORRECT_LEGACY = CORRECT.replace(ONE, `${STARS}\nINFORMATION FOR JOSH`);
@@ -381,7 +387,7 @@ test("D-5(ii): a no-divider final with an earlier unanswered ask in an Owner-fac
 
 test("D-5(iii): the same with a dormant contract: (c) blocks exactly as base", () => withDir((dir) => {
   const r = blocks(codexStop(dir, LATE, "Still waiting on the build.", { contract: false }));
-  assert.match(r, /an earlier labeled Owner ask is still unanswered and your final message does not END with a rule-8 label/);
+  assert.match(r, /an earlier labeled Owner ask is still unanswered and your final message carries no Owner divider \(rule 10\) and does not end with a rule-8 label/);
   assert.doesNotMatch(r, /OWNER DIVIDER MISSING/);
 }));
 
@@ -399,11 +405,12 @@ test("D-5(iv): a malformed divider counts as no divider with a contract; a divid
   assert.match(ctx, /OWNER DIVIDER MISSING/);
 }));
 
-test("R1-f: the rule-1 block text always tells the follow-up to END with the divider section", () => withDir((dir) => {
+test("R1-f: the rule-1 block text always tells the follow-up to use the rule 10 layout, and never to end with an ask or the divider section", () => withDir((dir) => {
   const r = blocks(claudeRun(dir, { final: `Let me check the config and report back.\n\n${SECTION}` }));
   assert.match(r, /narrates the work/);
   assert.match(r, /Cut the narration and the unrequested inventory; offer it in one clause\. Do not apologise or explain the correction; just send the better answer\./, "the existing sentences are unchanged");
-  assert.match(r, /must END with the rule 10 divider section: \*{7}INFORMATION FOR JOSH\*{8}/);
+  assert.match(r, /must be laid out as rule 10 says: \*{7}INFORMATION FOR JOSH\*{8}, then the summary, ## Needs you, and ## Compliance check last/);
+  assert.doesNotMatch(r, /END with|Status, What happened/, "no hook text tells an agent to end with an ask or the divider section");
 }));
 
 test("R1-g: a stale v2.45.0 sibling skips (d), says so on stderr, and exits 0", () => withDir((dir) => {

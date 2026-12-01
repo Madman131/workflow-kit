@@ -26,7 +26,7 @@ then follow `.agents/skills/humanize/BULLET.md`. The rest of the line is a focus
 4. Output ONLY the rewrite. No preamble, no list of changes.
 
 ## The usual misses — check each against the section
-- **Answer buried** — it belongs in the first sentence (rule 1).
+- **Answer buried** — it leads the summary (rule 1).
 - **Over-answered** (rule 1; the most common failure). A small question drew an inventory. Cut every
   line narrating or re-classifying the question. A mandated sweep (`core/OPERATE.md` § closeout) is
   still DONE — its completeness is not a word count.
@@ -37,7 +37,7 @@ then follow `.agents/skills/humanize/BULLET.md`. The rest of the line is a focus
 - **A decision with no recommendation** (rule 5).
 - **Jargon, long sentences, bloat** (rule 6).
 - **A buried ask** — a question, recommendation, or decision left mid-paragraph, unbolded (rule 8):
-  pull it out, bold it, label it.
+  move it to `## Needs you`, bold and numbered.
 
 ## Then check
 Could they reasonably reply "give me the short version", re-read a sentence, look up a word, or meet

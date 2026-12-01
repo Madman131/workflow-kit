@@ -23,7 +23,7 @@ anything the Owner is waiting on.
    same command without `--owner-yes`; a missing script means REPORT, not archive.
 4. **Doctor.** Run `node scripts/doctor-orphans.mjs` and put its report in the receipt. It stops nothing: it lists the Codex plugin
    brokers and Claude processes still resident and flags likely leftovers (owner gone, older than 24 h). Surface that list to the
-   Owner under the divider as an item for the Owner to decide, with no command to run. Run it again after the archive. A missing
+   Owner as an ask under `## Needs you` (rule 8), with no command to run. Run it again after the archive. A missing
    doctor means say "brokers not checked". Never `kill` or `pkill` anything yourself.
 5. **Archive.** Call the host archive tool once per `archive[]` id, with a reason. The host asks for explicit agreement per
    session; the Owner's standing yes is that agreement for the sessions the plan lists. The host cleans up the worktree and

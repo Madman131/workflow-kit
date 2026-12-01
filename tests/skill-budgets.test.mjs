@@ -582,7 +582,7 @@ test("v2.1.1's rule 8 reaches an existing adopter ONLY through --force, and the 
     // instruction matters. The stamp matters on its own: the release note tells an adopter that a
     // plain re-run leaves the doc reading v2.1.0, which is the symptom they would notice.
     writeFileSync(doc, readFileSync(doc, "utf8")
-      .replace(/^8\. \*\*Questions and recommendations never blend in\.\*\*[\s\S]*?(?=^9\. )/m, "")
+      .replace(/^8\. \*\*Questions and recommendations never blend in[\s\S]*?(?=^9\. )/m, "")   // v2.49.0: the heading no longer ends at "in."
       // Version-AGNOSTIC rollback. This once named the then-current stamp literally, so the very
       // next release turned the replace into a no-op — and the guard below caught it, which is the
       // only reason this rewrite is a fix rather than a discovery. Match whatever stamp init just
@@ -592,14 +592,14 @@ test("v2.1.1's rule 8 reaches an existing adopter ONLY through --force, and the 
     assert.match(readFileSync(doc, "utf8"), /workflow-kit v2\.1\.0/,
       "the rollback actually produced a v2.1.0-stamped doc (a no-op here would make the next check vacuous)");
     writeFileSync(body, readFileSync(body, "utf8")
-      .replace(/^- \*\*A buried ask\*\*[\s\S]*?label it\.\n/m, ""));
+      .replace(/^- \*\*A buried ask\*\*[\s\S]*?(?:label it|bold and numbered)\.\n/m, ""));
 
     // A plain re-run still ships NOTHING — and since v2.16.0 it also FAILS (stale mechanism keeps:
     // the rolled-back WORKFLOW.md and the edited hook bystanders), instead of exiting 0 in silence.
     const plainRerun = spawnSync("node", [path.join(KIT, "bin", "init.mjs"), "--target", dir,
       "--repo-name", "adopter", "--owner-name", "Alex", "--skip-codex-prompt"], { encoding: "utf8" });
     assert.equal(plainRerun.status, 1, "a plain re-run over stale mechanism files FAILS rather than claiming the upgrade");
-    assert.doesNotMatch(readFileSync(doc, "utf8"), /DECISION NEEDED/,
+    assert.doesNotMatch(readFileSync(doc, "utf8"), /AUTHORIZATION NEEDED/,
       "a plain re-run ships rule 8 to NOBODY who already has the doc (this is why --force is required)");
     assert.doesNotMatch(readFileSync(body, "utf8"), /buried ask/,
       "…and ships the /humanize miss to nobody either");
@@ -622,7 +622,7 @@ test("v2.1.1's rule 8 reaches an existing adopter ONLY through --force, and the 
     // the Codex lane and says so, instead of exiting 0 with the lane silently disarmed.
     assert.equal(forced.status, 1, "the forced rerun exits 1 in a hermetic adopter (armed-check unverifiable)");
     assert.match(forced.stdout + forced.stderr, /NOT verified armed/, "…and names the reason");
-    assert.match(readFileSync(doc, "utf8"), /DECISION NEEDED/, "--force is what actually installs rule 8");
+    assert.match(readFileSync(doc, "utf8"), /AUTHORIZATION NEEDED/, "--force is what actually installs rule 8");
     assert.match(readFileSync(body, "utf8"), /buried ask/, "…and the /humanize miss with it");
     // The property is "the stamp MOVED to this kit's version", not "the stamp says 2.1.1" — the
     // literal form rotted at the next release (see the version-agnostic rollback above). Read the

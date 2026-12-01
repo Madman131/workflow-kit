@@ -38,7 +38,7 @@ The Codex column is not the Claude column. Read the qualifier in it as part of t
 | `guard-owner-comms` (Stop; comms nudge, and since v2.46.0 the rule-10 divider) — **sensor, fails OPEN** | *nudge only* | *installed, NOT registered* | not present |
 | `sensor-token-ledger` (Stop; token telemetry to `.claude/metrics/tokens.jsonl`) — **sensor, fails OPEN** | *telemetry only* | *installed, NOT registered* (this kit has not adapted it to the observed Codex Stop payload) | not present |
 | `sensor-context-pressure` (PreToolUse write; names the digest as owed) — **sensor, fails OPEN** | *nudge only* | *installed, NOT registered* (not adapted for Codex; the observed Codex Stop payload does carry `transcript_path`) | not present |
-| `sensor-stop-notice` (Stop; blocks ONCE so a PM stop reaches its Architect, an Owner ask stays last and, since v2.46.0, an Owner-facing final carries the rule-10 divider) — **sensor, fails OPEN** | *not registered* | **registered (v2.40.0); only once hook trust is granted** | not present |
+| `sensor-stop-notice` (Stop; blocks ONCE so a PM stop reaches its Architect, an Owner ask reaches the Owner under the rule-10 layout and, since v2.46.0, an Owner-facing final carries the rule-10 divider) — **sensor, fails OPEN** | *not registered* | **registered (v2.40.0); only once hook trust is granted** | not present |
 
 The formula for the Codex write guards, in full, because every word of it is load-bearing:
 **installed · fail-closed by design · INERT unless your Codex run carries hook trust.**
@@ -561,7 +561,7 @@ it catches nothing at all. **Saying
 "the sensor was extended" without this paragraph would imply the complaint was mechanized. It was
 not** — which is the claim-inflation this document exists to refuse.
 
-**Rule 10, the divider (v2.46.0), is a third check, and it is presence only.** The Owner reads only what
+**Rule 10, the divider (v2.46.0), is a third check, and it is presence only. Since v2.49.0 rule 10 is the whole four-part layout (progress notes, the divider and summary, `## Needs you`, `## Compliance check`); the divider is the only part any sensor looks for.** The Owner reads only what
 is below the one-line divider `*******INFORMATION FOR <OWNER>********` in a turn's LAST message (the earlier two-line form is still accepted in v2.46.0 only). In Claude this
 hook blocks once when the final message has no such divider; it never inspects the form, so a fenced or
 wrong section passes, and it proves nothing about what the section says. It is dormant without a completed
@@ -575,7 +575,7 @@ it runs only for `source` `vscode` or `cli` and skips headless `codex exec` seat
 last message), `mcp` and unknown sources, Claude's codex plugin (`originator:"Claude Code"`), a rollout with no
 `session_meta`, and a non-`"user"` `thread_source`; it reads the contract at `--project-dir`; its "ask stays last"
 trigger (c) applies only to a final with NO divider (the Owner's own once a contract loads; a final with one is governed by rule 10,
-whose no-repeat clause re-lists an open ask only when something changed), and when (d) blocks in the same stop (c)'s reason is dropped; a Codex subagent's shape is unobserved. Off switch for this check in both
+which since v2.49.0 lays the whole message out in four parts and ends it with the Compliance check, so a correct final never "ends with a label"), and when (d) blocks in the same stop (c)'s reason is dropped; a Codex subagent's shape is unobserved. Off switch for this check in both
 lanes: `WORKFLOW_KIT_OWNER_DIVIDER="false"`.
 
 What binds the agent is the **prose in `core/OWNER_COMMS.md`**, exactly as with every other method
@@ -689,8 +689,8 @@ one-way dependency `/humanize` has on `core/OWNER_COMMS.md`:
   *effect* of pushing — "the deploy branch does X" — is whatever your entry stub names. It never
   claims your repo auto-deploys; it tells the agent to read what you wrote there.
 - **`/lane-declare` documents the kit's own two controls** — the Claude-lane PreToolUse guard and
-  the every-lane `pre-commit` — including the enforcement asymmetry (the guard binds only the
-  Claude lane; the commit floor binds everyone). If you have replaced or locally edited those
+  the every-lane `pre-commit` — including the enforcement asymmetry (the guard binds the
+  Claude lane, and the Codex lane once its hook is trusted; the commit floor binds everyone). If you have replaced or locally edited those
   controls, the skill's description of their behavior no longer matches your repo: it describes
   the kit's shipped versions, not whatever sits at those paths.
 
@@ -792,7 +792,7 @@ cross-session messaging are harness features, not kit features. The body therefo
 that record — and states plainly that what degrades is latency, not the role split.
 
 **It has the same one-way `[G]` dependency `/humanize` has.** The body cites `core/OWNER_COMMS.md`
-rule 8 as the sole source for how an Owner ask is formatted, and that file is generated per repo — on an adopter whose
+rules 8 and 10 as the sole source for how an Owner ask and message are formatted, and that file is generated per repo — on an adopter whose
 `OWNER_COMMS.md` is missing or still carries its placeholders, that pointer resolves to nothing and
 the skill's Owner-facing half is a procedure over a contract you still owe. The dependency runs one
 way only: nothing in `core/OWNER_COMMS.md` depends on `/orchestrate`.

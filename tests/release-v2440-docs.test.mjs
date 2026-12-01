@@ -75,7 +75,8 @@ test("ports need no seat: the clause is in REVIEW, with the gate-machinery excep
 });
 
 test("no controller or runner code changed: the blobs are the v2.43.0 blobs", () => {
-  assert.equal(blob("hooks/repair-dispatch-state.mjs"), "2d16801483a2bf4b2a7cc4713d905dae89617c83");
+  // v2.49.0 edits the repair controller on purpose (the historical-retry alias), so its blob is compared in history: v2.48.1 still carries it.
+  try { assert.equal(execFileSync("git", ["-C", KIT, "rev-parse", "32ee1ebdacd15cf986d312804060cda48f6c0d1b:hooks/repair-dispatch-state.mjs"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(), "2d16801483a2bf4b2a7cc4713d905dae89617c83"); } catch (e) { if (e.code === "ERR_ASSERTION") throw e; }   // no such object (a tarball or a shallow clone): nothing to compare
   assert.equal(blob("scripts/record-repair-event.mjs"), "843086041d0a9e917413e32521545b3c337c8c2e");
   assert.equal(blob("scripts/confirm-repair-brief.mjs"), "279dd2d2fe969131fd9c9f0dbe110c98442f556f");
   // init is compared in history (v2.47.0 edits it on purpose): the v2.46.0 merge still carries the v2.42.0 blob.
