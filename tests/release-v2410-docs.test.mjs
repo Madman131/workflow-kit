@@ -37,7 +37,7 @@ test("the stop sensor recognises the label and its forced reply names it", () =>
   const h = read("hooks/sensor-stop-notice.mjs");
   // The regex is unchanged since v2.41.0 (v2.49.0 changed only the forced reply's words): it still accepts the older labels.
   assert.match(h, /AUTHORIZATION NEEDED\|DECISION NEEDED\|KIT GAP-ACTION NEEDED\|ACTION NEEDED\|QUESTION/);
-  assert.match(h, /the async-ask reason clears with a bold ask line under `## Needs you` \(not just \\"Nothing needed from you\\"\) or a line opening with a rule-8 label; the earlier-ask reason clears with the Owner divider \(rule 10\)/);
+  assert.match(h, /the async-ask reason clears with a bold question under `## Needs you` \(its bold text holds a \\"\?\\"; \\"Nothing needed from you\\" does not count\) or a line opening with a rule-8 label; the earlier-ask reason clears with the Owner divider \(rule 10\)/);
   assert.doesNotMatch(h, /\*\*QUESTION:\*\*, \*\*KIT GAP-ACTION NEEDED:\*\* or \*\*AUTHORIZATION NEEDED\*\*/, "the forced reply no longer teaches the retired labels");
 });
 

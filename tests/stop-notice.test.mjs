@@ -104,7 +104,29 @@ test("trigger (b): a bold ask line under `## Needs you` clears it; nothing-neede
   blocks(stop(dir, ask, `${DIV}\n\n## Needs you\n\n**Nothing needed from you.**\n\n---\n\n**Should I merge it?**`));
   // The old labels still pass, unchanged.
   allows(stop(dir, ask, layout(["**Nothing needed from you.**"]) + "\n\n**DECISION NEEDED:** old form"), "an old label anywhere still clears it");
-  assert.equal(hasNeedsYouAsk("## Needs you\n\n**Ship it?**"), true);
+  // R2 (Opus F1, Codex H1): an ask is a bold QUESTION. Status, "none" and paraphrases of the Nothing-needed line are no ask.
+  for (const status of ["**None.**", "**Nothing needed.**", "**Nothing is needed from you.**", "**No asks this turn.**", "**Waiting for your reply.**", "- **No questions**"]) {
+    blocks(stop(dir, ask, layout([status])));
+    assert.equal(hasNeedsYouAsk(layout([status])), false, status);
+  }
+  // A question only inside a fenced block is an example, not an ask; a heading inside a fence opens no section.
+  blocks(stop(dir, ask, layout(["```", "1. **Should I merge it?**", "```"])));
+  assert.equal(hasNeedsYouAsk("```\n## Needs you\n**Ship it?**\n```"), false, "a heading inside a fence");
+  assert.equal(hasNeedsYouAsk(layout(["~~~", "**Ship it?**", "~~~", "", "**Nothing needed.**"])), false, "tilde fence");
+  assert.equal(hasNeedsYouAsk(layout(["```", "x", "```", "1. **Ship it?** Reply `1 yes`."])), true, "a real ask after a closed fence");
+  // The section ends at ANY markdown heading, so a bold line after a `###` heading with no `---` is not in it.
+  blocks(stop(dir, ask, ["*******INFORMATION FOR JOSH********", "", "## Needs you", "", "**Nothing needed from you.**", "", "### Compliance check", "", "- **Rule #1:** x?"].join("\n")));
+  assert.equal(hasNeedsYouAsk("## Needs you\n\n**Nothing needed.**\n### Compliance check\n**Rule #1: why?**"), false);
+  // Passes: a numbered bold question, two asks, a number inside the bold, an ask that spans a bold span with a code span.
+  allows(stop(dir, ask, layout(["1. **Should I merge it?** Reply `1 yes`.", "", "2. **Should I push?** Reply `2 yes`."])), "two asks");
+  allows(stop(dir, ask, layout(["1) **Ship it?**"])), "numbered with a paren");
+  assert.equal(hasNeedsYouAsk(layout(["**Ship it?**"])), true);
+  // Labeled asks count inside the section even without a "?" (rule 8's two labels), and only those two.
+  assert.equal(hasNeedsYouAsk(layout(["1. **AUTHORIZATION NEEDED:** may I push. Reply `1 yes`."])), true);
+  assert.equal(hasNeedsYouAsk(layout(["- **ACTION NEEDED:** run this:"])), true);
+  assert.equal(hasNeedsYouAsk(layout(["**1) ACTION NEEDED:** run this"])), true);
+  assert.equal(hasNeedsYouAsk(layout(["**NOTE NEEDED:** nothing"])), false);
+  allows(stop(dir, ask, layout(["1. **ACTION NEEDED:** run the build."])), "a labeled ask under Needs you");
   assert.equal(hasNeedsYouAsk("## Needs you\n\n***\n"), false, "a horizontal rule is not an ask");
   assert.equal(hasNeedsYouAsk("## needs  you  \n1. **Ship it?**"), true, "heading case and spacing");
   assert.equal(hasNeedsYouAsk("## Needs you\n## Compliance check\n**Ship it?**"), false, "the next ## heading ends the section");
@@ -119,7 +141,7 @@ test("a block names the thread and the four fields, and fires ONCE: stop_hook_ac
   assert.match(reason, /STOP: <reason>; next action: <action>; actor: <who must act>/, "reason, next action, who must act");
   // v2.49.0: the forced reply teaches the four-part layout, never "end with the ask" and never the retired labels.
   assert.match(reason, /under `## Needs you` in the rule-10 layout/, "the Owner ask goes under Needs you");
-  assert.match(reason, /the async-ask reason clears with a bold ask line under `## Needs you`/, "and says what clears each reason");
+  assert.match(reason, /the async-ask reason clears with a bold question under `## Needs you`/, "and says what clears each reason");
   assert.match(reason, /the earlier-ask reason clears with the Owner divider \(rule 10\)/, "a divider clears the earlier-ask reason with no label");
   assert.match(reason, /The message ends with its Compliance check, not with the ask/);
   assert.doesNotMatch(reason, /END the message with it|KIT GAP-ACTION NEEDED|\*\*DECISION NEEDED:\*\*|\*\*QUESTION:\*\*/, "no old-layout instruction survives");
