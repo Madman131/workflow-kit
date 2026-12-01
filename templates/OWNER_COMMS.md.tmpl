@@ -6,7 +6,7 @@
 > The mechanical half of rule 1 is the optional Stop hook `.claude/hooks/guard-owner-comms.mjs`; the
 > divider half of rule 10 is checked by that same hook in Claude and by `.codex/hooks/sensor-stop-notice.mjs`
 > in Codex. Both **fail OPEN**, so a clean run proves nothing, and every other rule here has none at all.
-> **No runtime sensor evaluates a message against rule 9, or against rule 10 beyond the divider's presence and one more read:** in Codex, after an unanswered async ask, trigger (b) looks under `## Needs you` for a bold question or a rule-8 label. The rules bind on the agent, not the hook.
+> **No runtime sensor evaluates a message against rule 9, or against rule 10 beyond the divider's presence and one more read:** in Codex, after an unanswered async ask, trigger (b) passes on a rule-8 label anywhere in the message or a bold question under `## Needs you`. The rules bind on the agent, not the hook.
 
 ## How to talk to {{OWNER_NAME}} — Owner, not a developer
 {{OWNER_NAME}} is the Owner: they set intent, ratify tiers, and authorize the risky acts — write for a

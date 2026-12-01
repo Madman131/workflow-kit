@@ -40,7 +40,7 @@ test("the Codex and Claude entry templates carry the twin, and no longer call ev
     const t = flat(rel);
     assert.match(t, /## Gating budget and check-ins/, rel);
     assert.match(t, /the brief precommits seats, rounds and the STAKES; past 2× its rounds or seat-runs, whichever first, the PM stops and the Principal runs RULE #1 → root cause → KISS → Zoom Out, recording each answer, never another repair round\./, rel);
-    assert.match(t, /No scheduled check-ins; a heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 8\./, rel);
+    assert.match(t, /No scheduled check-ins; a heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 10\./, rel);
     assert.match(t, /`\.agents\/skills\/orchestrate\/CHIP_BRIEF\.md` § 5/, rel);
     assert.ok(!/both Stop sensors remain Claude-only|the two Stop sensors \(Owner-comms, token ledger\) are Claude-lane only/.test(t), `${rel} lost the stale all-Stop-sensors-are-Claude-only claim`);
   }

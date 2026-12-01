@@ -48,8 +48,12 @@ test("rule 1, rule 8 and the header agree with rule 10 on a short answer, a quie
   assert.doesNotMatch(t, /a line or two and a stop/);
   assert.match(t, /A turn with nothing new is the divider and one line \(rule 10\)\./);
   assert.doesNotMatch(t, /stays silent where the host allows it|heartbeat turn/, "a turn with nothing new is never silent");
-  assert.match(t, /in Codex, after an unanswered async ask, trigger \(b\) looks under `## Needs you` for a bold question or a rule-8 label/);
-  assert.match(flat("PORTABILITY.md"), /in Codex trigger \(b\) also reads `## Needs you` after an unanswered async ask \(a bold question or a rule-8 label\)/);
+  assert.match(t, /in Codex, after an unanswered async ask, trigger \(b\) passes on a rule-8 label anywhere in the message or a bold question under `## Needs you`/);
+  assert.match(flat("PORTABILITY.md"), /\(a rule-8 label anywhere in the message clears it, or a bold question under `## Needs you`\)/);
+  for (const f of ["templates/CLAUDE.md.tmpl", "templates/AGENTS.md.tmpl"]) {
+    assert.match(flat(f), /a heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 10\./, f);
+    assert.doesNotMatch(flat(f), /heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 8/, f);
+  }
   const g = read("hooks/guard-owner-comms.mjs");
   assert.match(g, /a yes\/no question gets a line or two as its answer inside the summary \(rule 10's four parts still frame it\), never an inventory/);
   assert.doesNotMatch(g, /a line or two and a stop, never an inventory/);
@@ -92,9 +96,10 @@ test("the hook message text teaches the four-part layout and no hook text tells 
   const g = await import("../hooks/guard-owner-comms.mjs");
   const r = g.dividerReason("Josh");
   assert.match(r, /laid out as rule 10 says/);
+  assert.match(r, /every still-open ask copied word for word with its recommendation/);
   assert.doesNotMatch(r, /ENDS with|END with|What happened|What I need from you|DECISION NEEDED/);
   const s = read("hooks/sensor-stop-notice.mjs");
-  assert.match(s, /The message ends with its Compliance check, not with the ask\./);
+  assert.match(s, /The message ends with its Compliance check, not with the ask; the one exception is a turn where nothing changed, which is the divider and the single line \*\*No change since my last message\.\*\*/);
   assert.doesNotMatch(s, /END the message with it|and END the message|clears only when a line/);
   // No logic change: the label pattern still accepts the older labels.
   assert.match(s, /\(\?:AUTHORIZATION NEEDED\|DECISION NEEDED\|KIT GAP-ACTION NEEDED\|ACTION NEEDED\|QUESTION\)\\b\/m;/);
@@ -109,7 +114,9 @@ test("lane-declare says whose declaration the guard reads, within its budget", (
   assert.match(b, /no ledger row/);
   assert.ok(words("skills/lane-declare/SKILL.md") <= 350);
   assert.match(b, /`T3` is accepted mechanically; proving its lineage is doctrine\. A missing or invalid tier blocks: `malformed` for `in-thread`, `exempt-tier-missing` for `exempt`\./);
-  assert.match(flat("skills/humanize/BULLET.md"), /in the rule 10 summary \(`core\/OWNER_COMMS\.md`\) a short answer is the first bullet, even a lone one\./);
+  assert.match(flat("skills/humanize/BULLET.md"), /1\. the one-sentence answer, first line of the message \(rule 1\);/, "the six-item list names no bullet: the lone-bullet exception is stated once");
+  assert.equal((flat("skills/humanize/BULLET.md").match(/first bullet/g) || []).length, 1, "stated once");
+  assert.match(flat("skills/humanize/BULLET.md"), /in the rule 10 summary \(`core\/OWNER_COMMS\.md`\) the first bullet IS that answer sentence, even alone\./);
   assert.match(flat("skill-shims/claude/lane-declare.md"), /in each checkout you write or commit in/);
   assert.doesNotMatch(flat("skill-shims/claude/lane-declare.md"), /both places it is read/);
 });
@@ -138,12 +145,16 @@ test("the release note says what changed, what did not, the residuals and the ad
     /\*\*The canary survives an exported `SHELLOPTS=errexit`\.\*\*/,
     /\*\*The divider check passes the layout; the narration check still reads the whole final message\.\*\*/,
     /\*\*Prerequisite\.\*\* The two hooks below change nothing but the Stop sensors, so they need no v2\.48\.x hook/,
-    /\*\*Known limits\.\*\* A legacy round-4 repair retry dispatched from another worktree is refused \(`aggregate-process-review-required`\); dispatch it from a session rooted in the target worktree\./,
+    /\*\*Known limits\.\*\* A legacy round-4 repair retry dispatched from another worktree is refused \(`aggregate-process-review-required`\); dispatch it from a session rooted in the target worktree, which needs/,
     /`D-352` finding 5 stays open/,
     /`skill-shims\/codex\/<name>\.md` is a USER-GLOBAL Codex prompt `~\/\.codex\/prompts\/<name>\.md`/,
     /for `lane-declare`, also its Claude shim and its Codex prompt/,
     /ONLY where Codex hooks are registered .* on a Claude-only install it reports NOT INSTALLED and exits 2, so do not run it there/,
     /which now contradicts the new rules 8 and 10/,
+    /A Stop hook does nothing until it is registered and trusted: Claude registers `guard-owner-comms\.mjs` under `Stop` in `\.claude\/settings\.json`, and Codex registers `sensor-stop-notice\.mjs` under `Stop` in `\.codex\/hooks\.json`/,
+    /The arming probe in step 5 observes only the `apply_patch` write guard \(a `lane-ledger\.jsonl` row\), so `ARMED` does not prove the Stop hook; to observe it, end a throwaway turn with no divider and expect one block \(`OWNER DIVIDER MISSING`\)/,
+    /in the generated `CLAUDE\.md` and `AGENTS\.md`, the sentence "a heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 8" now points at rule 10/,
+    /which needs its own lane declaration and its own `repairController` setting in that worktree's `\.claude\/` files/,
     /`npm run sync:orchestrate-user` is the kit's own script, so run it in a workflow-kit checkout, not in an adopter/,
     /`~\/\.agents\/skills\/orchestrate\/` and `~\/\.claude\/skills\/orchestrate\/`/,
     /The divider's presence is checked in both lanes, and in Codex trigger \(b\) also reads `## Needs you` after an unanswered async ask/,

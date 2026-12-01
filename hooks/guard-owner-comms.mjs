@@ -347,7 +347,7 @@ export function dividerReason(ownerName) {
   return `OWNER DIVIDER MISSING (core/OWNER_COMMS.md rule 10). ${who} reads ONLY what is below the divider in the LAST message of a turn, and your final message has none. ` +
     `A Stop hook cannot retract it, so send ONE follow-up that stands on its own and is laid out as rule 10 says: the one-line divider *******INFORMATION FOR ${who.toUpperCase()}******** ` +
     `(7 asterisks, the text in capitals, 8 asterisks); under it a summary of at most five bullets (outcomes in plain words, the point of each in bold, anything still true that ${who} must keep in mind, and no asks); ` +
-    "then a --- line and ## Needs you (every ask, each a bold plain question with the exact reply to type, numbers permanent, options lettered a), b), c), " +
+    "then a --- line and ## Needs you (every ask, each a bold plain question with the exact reply to type, numbers permanent, every still-open ask copied word for word with its recommendation, options lettered a), b), c), " +
     "a command in its own code block; or write **Nothing needed from you.**); then a --- line and ## Compliance check (Rule #1, KISS / Root cause, Zoom Out, one plain sentence each), which is the last thing in the message. " +
     "If nothing has changed since your last message, write the divider and the single line **No change since my last message.** and nothing else. This fires once per turn.";
 }

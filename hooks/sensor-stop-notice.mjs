@@ -247,7 +247,7 @@ export function blockReason({ reasons, thread }, extra = []) {
     "STOP NOTICE OWED (workflow-kit sensor; it fires once). Before you end this turn:",
     ...reasons.map((r) => `- ${r}.`),
     `- Send ${to} one message: \`STOP: <reason>; next action: <action>; actor: <who must act>\`, unless the work is fully closed and you say so.`,
-    "- Put any Owner ask in your FINAL message, under `## Needs you` in the rule-10 layout, never only in an async question tool. What clears a reason above: the async-ask reason clears with a bold question under `## Needs you` (its bold text holds a \"?\"; \"Nothing needed from you\" does not count) or a line opening with a rule-8 label; the earlier-ask reason clears with the Owner divider (rule 10) or a final that ends with a rule-8 label. The message ends with its Compliance check, not with the ask.",
+    "- Put any Owner ask in your FINAL message, under `## Needs you` in the rule-10 layout, never only in an async question tool. What clears a reason above: the async-ask reason clears with a bold question under `## Needs you` (its bold text holds a \"?\"; \"Nothing needed from you\" does not count) or a line opening with a rule-8 label; the earlier-ask reason clears with the Owner divider (rule 10) or a final that ends with a rule-8 label. The message ends with its Compliance check, not with the ask; the one exception is a turn where nothing changed, which is the divider and the single line **No change since my last message.**",
     ...extra,
     "Then end the turn.",
   ].join("\n");
