@@ -19,7 +19,7 @@ test("the v2.48.0 release note is still in the README (the version stamp itself 
 
 test("the kit's own test runs through the wrapper, the suite is test:inner, and the scan is a rung of it", () => {
   const { scripts } = JSON.parse(read("package.json"));
-  assert.equal(scripts.test, 'node scripts/kit-test-tmp.mjs -- node -e "process.exit(7)"; test $? -eq 7 || { echo "kit-test-tmp canary FAILED: the wrapper did not pass exit status 7 through" >&2; exit 1; }; exec node scripts/kit-test-tmp.mjs -- npm run test:inner --');
+  assert.equal(scripts.test, 'rc=0; node scripts/kit-test-tmp.mjs -- node -e "process.exit(7)" || rc=$?; test "$rc" -eq 7 || { echo "kit-test-tmp canary FAILED: the wrapper did not pass exit status 7 through" >&2; exit 1; }; exec node scripts/kit-test-tmp.mjs -- npm run test:inner --');
   assert.ok(read("README.md").includes(`"test": ${JSON.stringify(scripts.test)},`), "the README adopter step carries the SAME line, canary included");
   // v2.49.0: `exec` hands a pid-directed SIGTERM on, on each shell layer whose last command is a single one.
   assert.equal(scripts["test:inner"], "exec node scripts/run-checks.mjs");
@@ -36,14 +36,17 @@ test("npm test FAILS when the wrapper's exit path breaks, and flags reach test:i
     const wrapper = read("scripts/kit-test-tmp.mjs");
     const passThrough = "process.exitCode = Number.isInteger(code) ? code : 1; return;";
     assert.equal(wrapper.split(passThrough).length, 2, "the exit line this test breaks is still there");
-    const run = (label, source, innerExit) => {
+    const run = (label, source, innerExit, shellopts = "") => {
       const dir = path.join(base, label);
       mkdirSync(path.join(dir, "scripts"), { recursive: true });
       writeFileSync(path.join(dir, "scripts", "kit-test-tmp.mjs"), source);
       writeFileSync(path.join(dir, "inner.mjs"), "console.log(`INNER ${JSON.stringify(process.argv.slice(2))}`); process.exit(Number(process.env.INNER_EXIT));\n");
       writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "canary-fixture", version: "1.0.0", scripts: { test: JSON.parse(read("package.json")).scripts.test, "test:inner": "node inner.mjs" } }));
       // npm's cache and logs stay inside the fixture.
-      return spawnSync("npm", ["test", "--", "--flag-through"], { cwd: dir, encoding: "utf8", env: { ...process.env, INNER_EXIT: String(innerExit), npm_config_cache: path.join(dir, ".npm"), npm_config_update_notifier: "false" } });
+      const env = { ...process.env, INNER_EXIT: String(innerExit), npm_config_cache: path.join(dir, ".npm"), npm_config_update_notifier: "false" };
+      delete env.SHELLOPTS;
+      if (shellopts) env.SHELLOPTS = shellopts;   // v2.49.0: an exported errexit must not stop the canary's deliberate exit 7
+      return spawnSync("npm", ["test", "--", "--flag-through"], { cwd: dir, encoding: "utf8", env });
     };
     const green = run("intact-green", wrapper, 0);
     assert.equal(green.status, 0, green.stderr);
@@ -51,11 +54,21 @@ test("npm test FAILS when the wrapper's exit path breaks, and flags reach test:i
     const red = run("intact-red", wrapper, 5);
     assert.equal(red.status, 5, "a red suite stays red, with its own status");
     assert.doesNotMatch(red.stderr, /canary FAILED/);
-    for (const [label, broken] of [["exits-zero", wrapper.replace(passThrough, "process.exitCode = 0; return;")], ["does-nothing", "\n"], ["crashes", "throw new Error('broken wrapper');\n"]]) {
-      const r = run(label, broken, 5);
-      assert.notEqual(r.status, 0, `${label}: a broken wrapper must not read as green`);
-      assert.match(r.stderr, /kit-test-tmp canary FAILED: the wrapper did not pass exit status 7 through/, label);
-      assert.doesNotMatch(r.stdout, /INNER/, `${label}: the suite is not run on a wrapper that cannot report it`);
+    for (const [mode, shellopts] of [["plain sh", ""], ["SHELLOPTS=errexit", "errexit"]]) {
+      if (shellopts) {
+        const g = run(`errexit-green`, wrapper, 0, shellopts);
+        assert.equal(g.status, 0, `${mode}: the intact canary passes (${g.stderr})`);
+        assert.match(g.stdout, /INNER \["--flag-through"\]/, `${mode}: npm test -- <flags> reaches test:inner`);
+        const r5 = run(`errexit-red`, wrapper, 5, shellopts);
+        assert.equal(r5.status, 5, `${mode}: a red suite stays red, with its own status`);
+        assert.doesNotMatch(r5.stderr, /canary FAILED/, mode);
+      }
+      for (const [label, broken] of [["exits-zero", wrapper.replace(passThrough, "process.exitCode = 0; return;")], ["does-nothing", "\n"], ["crashes", "throw new Error('broken wrapper');\n"]]) {
+        const r = run(`${shellopts ? "errexit-" : ""}${label}`, broken, 5, shellopts);
+        assert.notEqual(r.status, 0, `${mode} ${label}: a broken wrapper must not read as green`);
+        assert.match(r.stderr, /kit-test-tmp canary FAILED: the wrapper did not pass exit status 7 through/, `${mode} ${label}`);
+        assert.doesNotMatch(r.stdout, /INNER/, `${mode} ${label}: the suite is not run on a wrapper that cannot report it`);
+      }
     }
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
@@ -95,6 +108,7 @@ test("the release note says what changed, what did not, the residuals and the ad
   assert.match(n, /put `exec` before its last command only, because nothing after an `exec` runs and the run would still read green/);
   assert.match(n, /When the old command starts with assignments, write `VAR=x exec cmd`\./);
   assert.match(n, /A multi-step `test:inner` chain can still orphan earlier steps on a pid-directed SIGTERM\./);
+  assert.match(n, /captures the wrapper's status with `\|\| rc=\$\?` so an exported `SHELLOPTS=errexit` cannot stop it at the deliberate exit 7/);
   assert.doesNotMatch(n, /test:pre\b|test:post\b/, "the hand-chained form is gone");
   // R1 accuracy: the scanner header lists several narrowings; the legacy in-project worktree changes owner.
   assert.match(n, /Its header states every rule and each narrowing\./);
