@@ -49,7 +49,9 @@
 //       reply from a thread the PM itself messaged also names that thread.
 //   (b) this turn has a request_user_input_async call with no recorded ANSWER (the observed output is only the
 //       acknowledgement; ANY Owner message after the call answers it, a question reply included) and the final message
-//       carries a rule-8 label NOWHERE (trigger (c) is stricter: the label must END the message).
+//       carries a rule-8 label NOWHERE (trigger (c) is stricter: the label must END the message). Since v2.49.0 (D-379) a bold ask
+//       line under a `## Needs you` section also clears it (`hasNeedsYouAsk`), because rule 8 gives a plain ask no label; a section
+//       that holds only `**Nothing needed from you.**`, or no section and no label, still blocks.
 //   (c) an earlier final message carried a labeled Owner ask, no Owner message has come since, and this final message does
 //       not END with a rule-8 label that carries text (its last paragraph holds no label line with text after it; a bare
 //       label does not count). A relayed Owner answer is NOT recognised (deferred until a Codex relay rollout is observed).
@@ -78,12 +80,34 @@ const ALLOW = () => process.exit(0);
 const MAX_BYTES = 64 * 1024 * 1024;   // a real day-long PM rollout is ~15 MB; a larger one is read from its tail, and a missing turn start fails open
 
 // A rule-8 label opens a (possibly bulleted) line. Since v2.49.0 rule 8 has only `**AUTHORIZATION NEEDED:**` and `**ACTION NEEDED:**`; this
-// pattern still accepts the older rule-8 labels too (no logic change), so a transcript from before v2.49.0 reads as it did. AUTHORIZATION NEEDED
+// pattern still accepts the older rule-8 labels too (unchanged), so a transcript from before v2.49.0 reads as it did. AUTHORIZATION NEEDED
 // carries no colon in its old form. KIT GAP-ACTION NEEDED (v2.41.0) was the label for a defect in the installed kit; a kit gap is now an ACTION NEEDED ask.
 // v2.46.0: a numbered ask also opens one: an ordered marker before the bold (`1. **…`, `2) **…`) or a number inside it (`**1) …`).
 const LABEL_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\*\*[ \t]*(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|DECISION NEEDED|KIT GAP-ACTION NEEDED|ACTION NEEDED|QUESTION)\b/m;
 
 export const hasLabel = (text) => typeof text === "string" && LABEL_LINE.test(text);
+
+// v2.49.0 (D-379): does the final carry a `## Needs you` section with at least one bold ask line? Trigger (b) accepts it in place of a label,
+// because rule 8 gives a plain ask no label. The section runs from the LAST `## Needs you` heading to the next `---` line, the next `## ` heading
+// or the end. An ask line may be bulleted or numbered, opens with bold text and is not the Nothing-needed line (`**Nothing needed from you.**`).
+// Linear: one pass over the lines, each tested with patterns whose whitespace runs are tied to a required token.
+const NEEDS_HEADING = /^##[ \t]+Needs[ \t]+you[ \t]*$/i;
+const SECTION_END = /^(?:-{3,}|##[ \t].*)$/;
+const ASK_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\*\*[ \t]*[^*\s]/;
+const NOTHING_NEEDED = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\*\*[ \t]*Nothing needed from you/i;
+export function hasNeedsYouAsk(text) {
+  if (typeof text !== "string") return false;
+  const lines = text.split(/\r?\n/);
+  let at = -1;
+  for (let i = 0; i < lines.length; i++) if (NEEDS_HEADING.test(lines[i].trim())) at = i;
+  if (at < 0) return false;
+  for (let i = at + 1; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (SECTION_END.test(t)) return false;
+    if (ASK_LINE.test(lines[i]) && !NOTHING_NEEDED.test(lines[i])) return true;
+  }
+  return false;
+}
 // The final must END with a label that CARRIES TEXT (v2.42.0): a bare label line ("**ACTION NEEDED:**" and nothing after it in the
 // last paragraph) names no action and does not count. The text is whatever follows the label token, up to the next label line or the end
 // of the last paragraph, and it must hold a letter or digit.
@@ -200,8 +224,8 @@ export function evaluate(sc, finalText, ownerName, lastIdx) {
     reasons.push(`this turn received a message from thread ${last.tid} and sent it none`);
   }
   const unanswered = sc.asks.filter((a) => a.i > ts && !sc.owners.some((o) => o > a.i));
-  if (unanswered.length && !hasLabel(finalText)) {
-    reasons.push("this turn asked the Owner through request_user_input_async (an acknowledgement is not an answer) and your final message carries no line opening with a rule-8 label (**AUTHORIZATION NEEDED:** or **ACTION NEEDED:**, or an older one)");
+  if (unanswered.length && !hasLabel(finalText) && !hasNeedsYouAsk(finalText)) {
+    reasons.push("this turn asked the Owner through request_user_input_async (an acknowledgement is not an answer) and your final message has neither a bold ask line under `## Needs you` nor a line opening with a rule-8 label (**AUTHORIZATION NEEDED:** or **ACTION NEEDED:**, or an older one)");
   }
   const earlierAsk = [...sc.finals].reverse().find((f) => f.i < ts && hasLabel(f.text));
   if (earlierAsk && !sc.owners.some((o) => o > earlierAsk.i) && !hasDividerLine(finalText, ownerName, lastIdx) && !endsWithLabel(finalText)) {
@@ -216,7 +240,7 @@ export function blockReason({ reasons, thread }, extra = []) {
     "STOP NOTICE OWED (workflow-kit sensor; it fires once). Before you end this turn:",
     ...reasons.map((r) => `- ${r}.`),
     `- Send ${to} one message: \`STOP: <reason>; next action: <action>; actor: <who must act>\`, unless the work is fully closed and you say so.`,
-    "- Put any Owner ask in your FINAL message, under `## Needs you` in the rule-10 layout, never only in an async question tool. A reason above that names a rule-8 label clears only when a line of the message opens with **AUTHORIZATION NEEDED:** or **ACTION NEEDED:**. The message ends with its Compliance check, not with the ask.",
+    "- Put any Owner ask in your FINAL message, under `## Needs you` in the rule-10 layout, never only in an async question tool. What clears a reason above: the async-ask reason clears with a bold ask line under `## Needs you` (not just \"Nothing needed from you\") or a line opening with a rule-8 label; the earlier-ask reason clears with the Owner divider (rule 10) or a final that ends with a rule-8 label. The message ends with its Compliance check, not with the ask.",
     ...extra,
     "Then end the turn.",
   ].join("\n");

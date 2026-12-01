@@ -79,7 +79,7 @@ test("the hook message text teaches the four-part layout and no hook text tells 
   assert.doesNotMatch(r, /ENDS with|END with|What happened|What I need from you|DECISION NEEDED/);
   const s = read("hooks/sensor-stop-notice.mjs");
   assert.match(s, /The message ends with its Compliance check, not with the ask\./);
-  assert.doesNotMatch(s, /END the message with it|and END the message/);
+  assert.doesNotMatch(s, /END the message with it|and END the message|clears only when a line/);
   // No logic change: the label pattern still accepts the older labels.
   assert.match(s, /\(\?:AUTHORIZATION NEEDED\|DECISION NEEDED\|KIT GAP-ACTION NEEDED\|ACTION NEEDED\|QUESTION\)\\b\/m;/);
 });
@@ -109,9 +109,11 @@ test("the release note says what changed, what did not, the residuals and the ad
     /Four parts, in order, each once/,
     /the five labels .* of which only \*\*`\*\*AUTHORIZATION NEEDED:\*\*`\*\* .* and \*\*`\*\*ACTION NEEDED:\*\*`\*\* .* remain/,
     /A kit gap is now an `\*\*ACTION NEEDED:\*\*` ask/,
-    /\*\*Hooks: message text and comments only\.\*\*/,
-    /No regex, trigger or exit path changed, and `LABEL_LINE` still accepts the older labels/,
-    /Trigger \(b\) is not: when the turn asked through `request_user_input_async`/,
+    /\*\*Hooks: message text and comments, and one logic change in trigger \(b\)\.\*\*/,
+    /In `sensor-stop-notice\.mjs` only trigger \(b\) changed/,
+    /no regex, the other triggers or any exit path changed, and `LABEL_LINE` still accepts the older labels/,
+    /\*\*Trigger \(b\) of `sensor-stop-notice\.mjs` accepts the new layout's plain ask \(Architect ruling D-379\)\.\*\*/,
+    /A section holding only `\*\*Nothing needed from you\.\*\*`, an empty heading, or no section and no label still blocks/,
     /\*\*Retry of a historical repair brief from another worktree/,
     /only when the bytes on disk there match the accepted digest and size/,
     /\*\*`exec` on the last command of each shell layer\.\*\*/,

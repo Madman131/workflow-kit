@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { endsWithLabel, hasLabel } from "../hooks/sensor-stop-notice.mjs";
+import { endsWithLabel, hasLabel, hasNeedsYouAsk } from "../hooks/sensor-stop-notice.mjs";
 import * as F from "./stop-notice-fixtures.mjs";
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -83,6 +83,35 @@ test("every bad input is ALLOWED: empty, non-JSON, wrong shapes, missing/unreada
   allows(run({ ...noActive, stop_hook_active: false }, { WORKFLOW_KIT_STOP_NOTICE_SENSOR: "false" }), "off switch");
 }));
 
+// v2.49.0 (D-379): rule 8 gives a plain ask no label, so (b) also accepts a bold ask line under `## Needs you`.
+const DIV = "*******INFORMATION FOR JOSH********";
+const layout = (needs) => [DIV, "", "- **Built.**", "", "---", "", "## Needs you", "", ...needs, "", "---", "", "## Compliance check", "", "- **Rule #1:** x.", "- **KISS / Root cause:** y.", "- **Zoom Out:** z."].join("\n");
+test("trigger (b): a bold ask line under `## Needs you` clears it; nothing-needed, an empty section and no section do not", () => withDir((dir) => {
+  const ask = [...start(), F.asyncAsk(T1, CALL), F.asyncAck(T1, CALL)];
+  // PASS: a SINGLE plain bold question, no label anywhere (the shape rule 8 teaches).
+  allows(stop(dir, ask, layout(["1. **Should I merge it?** Reply `1 yes`. I recommend yes.", "   a) yes", "   b) no"])), "a single plain ask, numbered");
+  allows(stop(dir, ask, layout(["**1) Ship it?** Reply `1 yes`."])), "the number inside the bold");
+  allows(stop(dir, ask, layout(["- **Ship it?** Reply yes."])), "a bulleted ask");
+  allows(stop(dir, ask, layout(["**Nothing needed from you.**", "", "2. **Second ask?** Reply `2 yes`."])), "a real ask after a stray nothing-needed line still counts");
+  // FAIL: the section only says nothing is needed, is empty, or does not exist; a mention outside the section does not count.
+  blocks(stop(dir, ask, layout(["**Nothing needed from you.**"])));
+  blocks(stop(dir, ask, layout(["- **Nothing needed from you**"])));
+  blocks(stop(dir, ask, layout([])));
+  blocks(stop(dir, ask, layout(["plain prose with no bold ask line"])));
+  blocks(stop(dir, ask, `${DIV}\n\n- **Built.** Waiting on a call.\n\n---\n\n## Compliance check\n\n- **Rule #1:** x.`));
+  blocks(stop(dir, ask, `${DIV}\n\n- **Should I merge it?** (bold, but not under Needs you)\n\n---\n\n## Compliance check\n\n- **Rule #1:** x.`));
+  // The section ends at the next `---`: a bold line AFTER it is not in it.
+  blocks(stop(dir, ask, `${DIV}\n\n## Needs you\n\n**Nothing needed from you.**\n\n---\n\n**Should I merge it?**`));
+  // The old labels still pass, unchanged.
+  allows(stop(dir, ask, layout(["**Nothing needed from you.**"]) + "\n\n**DECISION NEEDED:** old form"), "an old label anywhere still clears it");
+  assert.equal(hasNeedsYouAsk("## Needs you\n\n**Ship it?**"), true);
+  assert.equal(hasNeedsYouAsk("## Needs you\n\n***\n"), false, "a horizontal rule is not an ask");
+  assert.equal(hasNeedsYouAsk("## needs  you  \n1. **Ship it?**"), true, "heading case and spacing");
+  assert.equal(hasNeedsYouAsk("## Needs you\n## Compliance check\n**Ship it?**"), false, "the next ## heading ends the section");
+  assert.equal(hasNeedsYouAsk(undefined), false);
+  const t0 = Date.now(); hasNeedsYouAsk(`## Needs you\n${"\t ".repeat(50000)}x\n${"**".repeat(50000)}`); assert.ok(Date.now() - t0 < 1000, "linear on hostile whitespace");
+}));
+
 test("a block names the thread and the four fields, and fires ONCE: stop_hook_active ⇒ allow", () => withDir((dir) => {
   const lines = [...start(), F.delegation(T1, F.ARCHITECT), F.asyncAsk(T1, CALL), F.asyncAck(T1, CALL)];
   const reason = blocks(stop(dir, lines, "The question is pending."));
@@ -90,7 +119,8 @@ test("a block names the thread and the four fields, and fires ONCE: stop_hook_ac
   assert.match(reason, /STOP: <reason>; next action: <action>; actor: <who must act>/, "reason, next action, who must act");
   // v2.49.0: the forced reply teaches the four-part layout, never "end with the ask" and never the retired labels.
   assert.match(reason, /under `## Needs you` in the rule-10 layout/, "the Owner ask goes under Needs you");
-  assert.match(reason, /opens with \*\*AUTHORIZATION NEEDED:\*\* or \*\*ACTION NEEDED:\*\*/, "and says what clears a label reason");
+  assert.match(reason, /the async-ask reason clears with a bold ask line under `## Needs you`/, "and says what clears each reason");
+  assert.match(reason, /the earlier-ask reason clears with the Owner divider \(rule 10\)/, "a divider clears the earlier-ask reason with no label");
   assert.match(reason, /The message ends with its Compliance check, not with the ask/);
   assert.doesNotMatch(reason, /END the message with it|KIT GAP-ACTION NEEDED|\*\*DECISION NEEDED:\*\*|\*\*QUESTION:\*\*/, "no old-layout instruction survives");
   // The "Send thread …" line names the thread even when only trigger (b) fired.

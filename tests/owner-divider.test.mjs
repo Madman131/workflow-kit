@@ -321,6 +321,20 @@ test("collision, Codex lane: the correct message passes (b) and (c) and (d); wit
   assert.doesNotMatch(c, /earlier labeled Owner ask/);
 }));
 
+// D-379: CORRECT above carries a labeled second ask, which would mask a (b) that reads only labels. This is the shape rule 8 teaches for an ordinary ask.
+const SINGLE = [ONE, "", "- **Built, and it works.**", "", "---", "", "## Needs you", "", "1. **Should I merge it?** Reply `1 yes`. I recommend yes: the suite is green.", "   a) yes", "   b) no", "",
+  "---", "", "## Compliance check", "", "- **Rule #1:** the Owner decides the merge.", "- **KISS / Root cause:** one question.", "- **Zoom Out:** it stops at the merge."].join("\n");
+test("collision, Codex lane: a final with ONE plain ask and no label passes (b), (c) and (d) after an async ask, and the Claude guard", () => withDir((dir) => {
+  assert.equal(hasLabel(SINGLE), false, "precondition: no label anywhere in the fixture");
+  allows(claudeRun(dir, { final: SINGLE }));
+  allows(codexStop(dir, [...turn(), F.asyncAsk(T1, CALL), F.asyncAck(T1, CALL)], SINGLE), "(b) with a single plain ask");
+  const early = [F.agentsMd(T0), F.taskStarted(T0), F.assistant(T0, "Waiting.\n\n**ACTION NEEDED:** run the build."), ...turn()];
+  allows(codexStop(dir, early, SINGLE), "(c)");
+  const noAsk = SINGLE.replace(/1\. \*\*Should I merge it\?\*\*.*\n.*\n.*\n/, "**Nothing needed from you.**\n");
+  assert.match(noAsk, /Nothing needed from you/);
+  blocks(codexStop(dir, [...turn(), F.asyncAsk(T1, CALL), F.asyncAck(T1, CALL)], noAsk));
+}));
+
 test("kill-pass: a second stop after either block never blocks again (no wedge), in both lanes", () => withDir((dir) => {
   allows(claudeRun(dir, { final: "Let me check the config.", payload: { stop_hook_active: true } }));
   allows(codexStop(dir, [...turn(), F.delegation(T1, F.ARCHITECT)], "Done.", { extra: { stop_hook_active: true } }));
