@@ -143,9 +143,9 @@ test("init leaves {{DEPLOY_STEP}} as a visible placeholder and names it in the p
 test("the portable skills point at rules 8 and 10 and restate neither; /orchestrate keeps its checklist duty, within its budget", () => {
   const s = flat("skills/orchestrate/SKILL.md");
   assert.match(s, /governed solely by `core\/OWNER_COMMS\.md` rules 8 and 10, not mirrored here/);
-  assert.match(s, /- Keep the checklist current; stop silently while waiting \(rule 10\)\./);
-  assert.match(s, /A stop that only waits updates the checklist and writes no report; an Owner ask goes in the report's `## Needs you` \(rules 8, 10\), never only an async question tool\./);
-  assert.match(s, /an Owner pause gets one notice, then quiet/);
+  assert.match(s, /an Owner pause updates the checklist and writes no report, then quiet \(rule 10\)\. An Owner ask goes in the report's `## Needs you` \(rules 8, 10\)/);
+  assert.match(s, /Never let two chips write one repo\./, "unrelated doctrine is not cut to make room");
+  assert.match(s, /a rung you did not name is a rung you did not run\./, "unrelated doctrine is not cut to make room");
   for (const f of ["skills/orchestrate/SKILL.md", "skills/orchestrate/CHIP_BRIEF.md", "skills/orchestrate/PROTOCOLS.md", "skills/closeout/ARCHIVE.md", "skills/architect-build/ROUTING.md", "skills/humanize/SKILL.md", "skills/humanize/BULLET.md", "skills/grilling/SKILL.md"]) {
     assert.doesNotMatch(read(f), /Numbers are permanent|numbers permanent|No change since my last message|Still working|Compliance check|four-part|four parts|What happened\*\*|DECISION NEEDED/, `${f} teaches no retired form`);
   }
