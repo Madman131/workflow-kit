@@ -17,7 +17,7 @@ gives it an artifact.**
 reshaped first — those rounds are not too careful, they are aimed at the wrong thing, finding real
 defects in work that should never have reached them. Rung zero is those checks.
 
-**Before seats: record expected/observed exact model+effort (never a Claude seat's self-reported effort); mismatch reports and blocks substitution.**
+**Before seats: record expected/observed exact model+effort (a Claude seat's: requested via file or parameter, never self-reported); mismatch reports and blocks substitution.**
 
 **Precedence (`core/WORKFLOW.md` § Gate — the FULL set, not this line) and the carve-outs**
 (irreversible · prod write · gate-ran-lighter-than-mandate) **screen FIRST — a FINDING in those

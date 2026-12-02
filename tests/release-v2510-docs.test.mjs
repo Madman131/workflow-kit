@@ -51,8 +51,8 @@ test("the doctrine says a Claude seat's effort is what was requested, and a self
       assert.equal(m[1] === "workflow-kit's `", true, `${f} names ${m[2]} without "workflow-kit's"`);
   assert.match(flat("core/REVIEW.md"), /concrete model\/effort \(Claude: requested, never self-reported\)/);
   assert.match(flat("skills/orchestrate/CHIP_BRIEF.md"), /silently substituting\.\*\* \(Claude: requested, never self-reported\.\)/);
-  assert.match(flat("skills/orchestrate/RUNG_ZERO.md"), /never a Claude seat's self-reported effort/);
-  assert.match(flat("templates/BINDINGS.md.tmpl"), /A Claude seat's effort is what was requested, never its own word for it \(log `requested`, else `reported`/);
+  assert.match(flat("skills/orchestrate/RUNG_ZERO.md"), /a Claude seat's: requested via file or parameter, never self-reported/);
+  assert.match(flat("templates/BINDINGS.md.tmpl"), /A Claude seat's effort is what was requested, never its own word for it \(log `requested: <value> via <agent file \| Agent parameter>`; its own word is `reported:`, never the effort/);
 });
 
 test("the probe script refuses to pretend: a missing claude is exit 2, and it names the cases and the mock", () => {
@@ -60,6 +60,10 @@ test("the probe script refuses to pretend: a missing claude is exit 2, and it na
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /cannot run/);
   const s = read("scripts/probe-seat-effort.mjs");
+  // the probe's expectations are fixed in the script (never read back from the file it tests) and equal the files' own effort lines
+  for (const [file, cell] of Object.entries(SEATS)) assert.ok(s.includes(`file: "${file}", pinned: "${cell}"`), `${file} is expected at ${cell} in the probe`);
+  assert.doesNotMatch(s, /fm\(/, "no expectation is read from the seat file");
+  assert.match(s, /spawned at low/); assert.match(s, /spawned at high/);
   for (const must of ["ANTHROPIC_BASE_URL", "output_config?.effort", "agents/cold-reviewer.md", "agents/frontier-consult.md", "seat file with no effort:"])
     assert.ok(s.includes(must), `probe carries ${must}`);
 });
