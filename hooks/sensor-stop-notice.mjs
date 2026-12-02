@@ -49,7 +49,7 @@
 //       reply from a thread the PM itself messaged also names that thread.
 //   (b) this turn has a request_user_input_async call with no recorded ANSWER (the observed output is only the
 //       acknowledgement; ANY Owner message after the call answers it, a question reply included) and the final message
-//       carries a rule-8 label NOWHERE. Since v2.49.0 (D-379) a bold question (bold text holding a `?`) under a `## Needs you`
+//       carries a rule-8 label NOWHERE outside a code fence (a quoted label is an example, not an ask; since v2.50.0 a label may follow a NEW / open since tag). Since v2.49.0 (D-379) a bold question (bold text holding a `?`) under a `## Needs you`
 //       section also clears it (`hasNeedsYouAsk`), because rule 8 gives a plain ask no label; a section with no such line (only
 //       "Nothing needed", "None", a status line), a question only inside a code fence, or no section and no label, still blocks.
 //       Unchanged by v2.50.0 except its text. When a label clears (b) but the final has no divider, (d) still blocks: an ask is
@@ -77,45 +77,56 @@ import { fileURLToPath } from "node:url";
 const ALLOW = () => process.exit(0);
 const MAX_BYTES = 64 * 1024 * 1024;   // a real day-long PM rollout is ~15 MB; a larger one is read from its tail, and a missing turn start fails open
 
-// A rule-8 label opens a (possibly bulleted) line. Since v2.49.0 rule 8 has only `**AUTHORIZATION NEEDED:**` and `**ACTION NEEDED:**`; this
-// pattern still accepts the older rule-8 labels too (unchanged), so a transcript from before v2.49.0 reads as it did. AUTHORIZATION NEEDED
-// carries no colon in its old form. KIT GAP-ACTION NEEDED (v2.41.0) was the label for a defect in the installed kit; a kit gap is now an ACTION NEEDED ask.
-// v2.46.0: a numbered ask also opens one: an ordered marker before the bold (`1. **…`, `2) **…`) or a number inside it (`**1) …`).
-// DUPLICATED in guard-owner-comms.mjs (`hasLabel`, `hasNeedsYouAsk`), because this file must not import that one statically; tests/owner-divider.test.mjs
-// runs both copies on a corpus and fails if they disagree.
-const LABEL_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\*\*[ \t]*(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|DECISION NEEDED|KIT GAP-ACTION NEEDED|ACTION NEEDED|QUESTION)\b/m;
-
-export const hasLabel = (text) => typeof text === "string" && LABEL_LINE.test(text);
-
-// v2.49.0 (D-379, tightened in R2): does the final carry a `## Needs you` section with at least one ASK? Trigger (b) accepts it in place of a
-// label, because rule 8 gives a plain ask no label. An ask is a line (optionally bulleted or numbered) that opens with bold text that is
-// `**AUTHORIZATION NEEDED:**` or `**ACTION NEEDED:**`, or WHOSE BOLD SPAN HOLDS A `?` (rule 8: an ask is a bold plain question), so `**None.**`, `**Nothing needed.**` and `**Waiting for your reply.**` are no ask.
-// Fenced code blocks are ignored (a heading or an example ask inside one counts for nothing). The section runs from the LAST `## Needs you`
-// heading to the next `---` line, the next markdown heading of any level, or the end.
-// Linear: one pass over the lines; the bold span is found with indexOf, and every pattern ties its whitespace runs to a required token.
+// DUPLICATED in guard-owner-comms.mjs (`hasLabel`, `hasNeedsYouAsk` and their patterns), because this file must not import that one statically;
+// tests/owner-divider.test.mjs runs both copies on a corpus and fails if they disagree. The guard adds one pattern of its own (the two current labels).
+// A rule-8 label opens a (possibly bulleted or numbered) line, and may follow a **NEW** / **open since <time>** tag span (rule 8 tags every ask).
+// The two labels of v2.49.0 and the older ones. Fenced lines never count (a quoted `**ACTION NEEDED:**` in a code block is an example, not an ask).
+const LABEL_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*(?:NEW|open since[^*\n]*)\*\*[ \t]*)?\*\*[ \t]*(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|DECISION NEEDED|KIT GAP-ACTION NEEDED|ACTION NEEDED|QUESTION)\b/;
+const FENCE = /^(?:`{3,}|~{3,})/;
+function labelIn(text, re) {
+  if (typeof text !== "string") return false;
+  let inFence = false;
+  for (const raw of text.split("\n")) {
+    if (FENCE.test(raw.trim())) { inFence = !inFence; continue; }
+    if (!inFence && re.test(raw)) return true;
+  }
+  return false;
+}
+export const hasLabel = (text) => labelIn(text, LABEL_LINE);
+// Does the text carry a `## Needs you` section with at least one ASK (a bold question, or an AUTHORIZATION NEEDED / ACTION NEEDED label)?
+// Fenced code is ignored. The section runs from the LAST heading to the next `---` line, the next heading of any level, or the end. An ask is read
+// over its PARAGRAPH (its line plus up to seven following lines, stopping at a blank line, a fence, a heading or `---`, the next list marker or the next
+// line that opens with bold), so a bold question that wraps across source lines is one. A leading NEW / open since tag span is skipped. Linear: the
+// paragraph is bounded and its lines are consumed.
 const NEEDS_HEADING = /^##[ \t]+Needs[ \t]+you[ \t]*$/i;
 const SECTION_END = /^(?:-{3,}|#{1,6}[ \t].*)$/;
-const FENCE = /^(?:`{3,}|~{3,})/;
 const ASK_OPEN = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\*\*[ \t]*[^*\s]/;
 const ASK_TAG = /^(?:NEW|open since\b[^*]*)$/i;
 const ASK_LABEL = /^(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|ACTION NEEDED)\b/;
+const LIST_MARKER = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/;
 export function hasNeedsYouAsk(text) {
   if (typeof text !== "string") return false;
+  const lines = text.split(/\r?\n/);
   let inFence = false, inSection = false, found = false;
-  for (const raw of text.split(/\r?\n/)) {
-    const t = raw.trim();
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i], t = raw.trim();
     if (FENCE.test(t)) { inFence = !inFence; continue; }
     if (inFence) continue;
     if (NEEDS_HEADING.test(t)) { inSection = true; found = false; continue; }
     if (!inSection) continue;
     if (SECTION_END.test(t)) { inSection = false; continue; }
     if (found || !ASK_OPEN.test(raw)) continue;
-    // Rule 8 tags each ask NEW or open since <time>; the tag may open the line, so a tag span is skipped and the NEXT bold span is read.
+    let para = raw;
+    for (let n = 1; n < 8 && i + 1 < lines.length; n++) {
+      const next = lines[i + 1], nt = next.trim();
+      if (!nt || FENCE.test(nt) || SECTION_END.test(nt) || LIST_MARKER.test(next) || ASK_OPEN.test(next)) break;
+      para += " " + nt; i++;
+    }
     let from = 0;
     for (let k = 0; k < 2 && !found; k++) {
-      const open = raw.indexOf("**", from) + 2, close = open >= 2 ? raw.indexOf("**", open) : -1;
+      const open = para.indexOf("**", from) + 2, close = open >= 2 ? para.indexOf("**", open) : -1;
       if (open < 2 || close <= open) break;
-      const span = raw.slice(open, close).trim();
+      const span = para.slice(open, close).trim();
       from = close + 2;
       if (ASK_TAG.test(span)) continue;
       if (span.includes("?") || ASK_LABEL.test(span)) found = true;
@@ -124,6 +135,7 @@ export function hasNeedsYouAsk(text) {
   }
   return found;
 }
+
 function readCapped(file) {
   const size = lstatSync(file).size;
   if (size <= MAX_BYTES) return readFileSync(file, "utf8");

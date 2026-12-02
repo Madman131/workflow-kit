@@ -30,7 +30,7 @@ test("rule 10 is one rule, with the literal one-line divider and the empty-secti
 
 test("rule 1, rule 8 and the header agree with rule 10 on a short answer, a quiet turn and what the sensors read", () => {
   const t = flat(TMPL);
-  assert.match(t, /A yes\/no question gets a line or two as its answer, never an inventory: that is the length of the answer in the report's first recap bullet \(rule 10\)\./);
+  assert.match(t, /A yes\/no question gets a line or two as its answer, never an inventory: that is the length of the answer in the report's first bullet \(rule 10\)\./);
   assert.doesNotMatch(t, /a line or two and a stop/);
   assert.doesNotMatch(t, /A turn with nothing new is the divider and one line/, "v2.50.0: a turn with nothing new writes no report");
   assert.match(t.replace(/ > /g, " "), /in Codex, after an unanswered async ask, trigger \(b\) passes on a rule-8 label anywhere in the message or a bold question under `## Needs you`/);
@@ -40,7 +40,7 @@ test("rule 1, rule 8 and the header agree with rule 10 on a short answer, a quie
     assert.doesNotMatch(flat(f), /heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 8/, f);
   }
   const g = read("hooks/guard-owner-comms.mjs");
-  assert.match(g, /a yes\/no question gets a line or two as its answer in the report's first recap bullet \(rule 10\), never an inventory/);
+  assert.match(g, /a yes\/no question gets a line or two as its answer in the report's first bullet \(rule 10\), never an inventory/);
   assert.doesNotMatch(g, /a line or two and a stop, never an inventory/);
   assert.match(flat("skill-shims/codex/lane-declare.md"), /binds only where `core\.hooksPath` is armed; a fresh clone does not inherit it/);
   assert.doesNotMatch(flat("skill-shims/codex/lane-declare.md"), /always binds/);
@@ -59,7 +59,7 @@ test("rule 8 is the ask rule: what v2.49.0 introduced and v2.50.0 kept (the perm
     "This is no licence to re-issue tool prompts, retry a rejected transmission or widen an authorization.",
   ]) assert.ok(r8.includes(phrase), phrase);
   for (const gone of ["**QUESTION:**", "**RECOMMENDATION:**", "**DECISION NEEDED:**", "KIT GAP-ACTION NEEDED", "Re-list an open ask only when something changed", "&lt;"]) assert.ok(!t.includes(gone), `retired: ${gone}`);
-  assert.match(t, /The answer still leads, in the report's first recap bullet; rule 10 lays out the message\./);
+  assert.match(t, /The answer still leads, in the report's first bullet; rule 10 lays out the message\./);
   assert.match(t.replace(/ > /g, " "), /No runtime sensor evaluates a message against rule 9, or against rule 10 beyond the presence of the report's divider, `Update` line and `## Needs you` and one more read:/);
 });
 
@@ -84,7 +84,7 @@ test("the hook message text teaches the report of v2.50.0 and no hook text tells
   const s = read("hooks/sensor-stop-notice.mjs");
   assert.doesNotMatch(s, /END the message with it|and END the message|clears only when a line|The message ends with its Compliance check/);
   // No logic change to the label pattern: it still accepts the older labels.
-  assert.match(s, /\(\?:AUTHORIZATION NEEDED\|DECISION NEEDED\|KIT GAP-ACTION NEEDED\|ACTION NEEDED\|QUESTION\)\\b\/m;/);
+  assert.match(s, /\(\?:AUTHORIZATION NEEDED\|DECISION NEEDED\|KIT GAP-ACTION NEEDED\|ACTION NEEDED\|QUESTION\)\\b\/;/);   // v2.50.0: per-line now (fence-aware), so no /m flag
 });
 
 test("lane-declare says whose declaration the guard reads, within its budget", () => {
@@ -98,7 +98,7 @@ test("lane-declare says whose declaration the guard reads, within its budget", (
   assert.match(b, /`T3` is accepted mechanically; proving its lineage is doctrine\. A missing or invalid tier blocks: `malformed` for `in-thread`, `exempt-tier-missing` for `exempt`\./);
   assert.match(flat("skills/humanize/BULLET.md"), /1\. the one-sentence answer, first line of the message \(rule 1\);/, "the six-item list names no bullet: the lone-bullet exception is stated once");
   assert.equal((flat("skills/humanize/BULLET.md").match(/first (?:recap )?bullet/g) || []).length, 1, "stated once");
-  assert.match(flat("skills/humanize/BULLET.md"), /in the rule 10 report \(`core\/OWNER_COMMS\.md`\) the first recap bullet IS that answer sentence, even alone\./);
+  assert.match(flat("skills/humanize/BULLET.md"), /in the rule 10 report \(`core\/OWNER_COMMS\.md`\) the first bullet IS that answer sentence, even alone\./);
   assert.match(flat("skill-shims/claude/lane-declare.md"), /in each checkout you write or commit in/);
   assert.doesNotMatch(flat("skill-shims/claude/lane-declare.md"), /both places it is read/);
 });

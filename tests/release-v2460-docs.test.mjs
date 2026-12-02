@@ -23,7 +23,7 @@ test("OWNER_COMMS rule 10 carries the divider, the capitals note and the empty c
 test("OWNER_COMMS reconciles rules 1 and 8 and the header note with rule 10", () => {
   const t = flat("templates/OWNER_COMMS.md.tmpl");
   // v2.50.0 re-pin: the "No change since my last message" line (D-267, v2.46.0) is retired with the one-line report; the checklist replaces it.
-  assert.match(t, /The answer still leads, in the report's first recap bullet; rule 10 lays out the message\.\*\*/);
+  assert.match(t, /The answer still leads, in the report's first bullet; rule 10 lays out the message\.\*\*/);
   assert.match(t, /brevity below the divider never drops a fact/);
   assert.doesNotMatch(t, /No change since my last message|EVERY later final response ENDS|A turn with nothing new is the divider and one line/, "D-267 repeat clause and the one-line report are gone");
   assert.match(t, /This is no licence to re-issue tool prompts, retry a rejected transmission or widen an authorization/);

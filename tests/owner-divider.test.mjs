@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as G from "../hooks/guard-owner-comms.mjs";
+import { stripFences } from "../hooks/guard-owner-comms.mjs";
 import { hasOwnerDivider, lastDividerIndex, stopNudge, askWithoutReportReason, incompleteReportReason } from "../hooks/guard-owner-comms.mjs";
 import { hasLabel, hasNeedsYouAsk } from "../hooks/sensor-stop-notice.mjs";
 import * as F from "./stop-notice-fixtures.mjs";
@@ -49,6 +50,11 @@ function spawn(script, payload, env, cwd, args = []) {
   const r = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", cwd, input: typeof payload === "string" ? payload : JSON.stringify(payload), env: cleanEnv(env) });
   assert.equal(r.status, 0, `exit 0 on every path: ${r.stderr}`);
   return r;
+}
+// R6: a test that reads an OLD hook from git must FAIL, never pass vacuously, when the base object is absent (a shallow clone, a copy without .git).
+function gitShow(rev, file) {
+  try { execFileSync("git", ["-C", KIT, "cat-file", "-e", `${rev}^{commit}`], { stdio: "ignore" }); } catch { assert.fail(`base commit ${rev} is not in this checkout: fetch full history (git fetch --unshallow); this test reads the old hook from it`); }
+  return execFileSync("git", ["-C", KIT, "show", `${rev}:${file}`], { encoding: "utf8" });
 }
 const blocks = (r) => { assert.notEqual(r.stdout, "", "expected a block"); const j = JSON.parse(r.stdout); assert.equal(j.decision, "block"); return j.reason; };
 const allows = (r, why) => assert.equal(r.stdout, "", why || "expected silence");
@@ -160,10 +166,12 @@ test("stopNudge: a stop that only waits passes, an ask with no report and an inc
   for (const [k, t] of Object.entries(WAITING_FINALS)) assert.equal(stopNudge(t, "Josh"), null, `waiting: ${k}`);
   assert.equal(stopNudge("A paragraph of plain prose about the work.\n\n- one\n- two", "Josh"), null, "prose with no ask");
   assert.equal(stopNudge("## Needs you\n\n**Nothing needed from you.**", "Josh"), null, "a Needs-you section with no ask is no ask");
-  // No divider, an ask: ask without a report (a label line, the old labels, a bold question under Needs you).
-  for (const t of [ASK_NO_DIVIDER, "**AUTHORIZATION NEEDED:** push 1 commit. Reply `1 yes`.", "1. **DECISION NEEDED:** go?", "- **QUESTION:** why?", NEEDS_NO_DIVIDER, "## Needs you\n\n**ACTION NEEDED:** run x"]) {
+  // No divider, an ask: ask without a report (one of the two CURRENT labels, tagged or numbered or bulleted, or a bold question under Needs you).
+  for (const t of [ASK_NO_DIVIDER, "**AUTHORIZATION NEEDED:** push 1 commit. Reply `1 yes`.", "1. **NEW** **ACTION NEEDED:** run x", "**open since 9:05 pm** **AUTHORIZATION NEEDED:** push", "- **ACTION NEEDED:** x", NEEDS_NO_DIVIDER, "## Needs you\n\n**ACTION NEEDED:** run x"]) {
     assert.match(stopNudge(t, "Josh") ?? "", /ASK WITHOUT A REPORT/, t);
   }
+  // The older labels are not asks to the no-divider test (trigger (b) in Codex still reads them through hasLabel): a waiting stop whose prose mentions one is not forced.
+  for (const t of ["1. **DECISION NEEDED:** go?", "- **QUESTION:** why?", "**QUESTION** of scope settled; tests pass.", "**KIT GAP-ACTION NEEDED:** old"]) assert.equal(stopNudge(t, "Josh"), null, t);
   // A complete report passes, with or without asks, in either divider form.
   assert.equal(stopNudge(SECTION, "Josh"), null);
   assert.equal(stopNudge(report(["1. **Ship it?** **NEW** Reply `1 yes`.", "   a) yes", "   b) no"]), "Josh"), null);
@@ -212,10 +220,10 @@ test("the nudge texts teach rule 10 of v2.50.0 and none of the retired layout", 
 });
 
 // ---------- Claude lane ----------
-function claudeRun(dir, { final, user = "please build the divider check and then tell me when you are finished with it, in full", extra = {}, payload = {}, env = {}, transcript = true, contract = true }) {
+function claudeRun(dir, { final, user = "please build the divider check and then tell me when you are finished with it, in full", extra = {}, payload = {}, env = {}, transcript = true, contract = true, rows = null }) {
   if (contract) armed(dir);
   const file = path.join(dir, "transcript.jsonl");
-  if (transcript) writeFileSync(file, [{ type: "user", message: { role: "user", content: user } }, { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: final }] } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
+  if (transcript) writeFileSync(file, (rows ?? [{ type: "user", message: { role: "user", content: user } }, { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: final }] } }]).map((e) => JSON.stringify(e)).join("\n") + "\n");
   // The REAL Claude Code 2.1.312 Stop payload (PM probe, 2026-11-21): a main-session Stop carries no agent_id and no agent_type.
   const base = { session_id: "s", transcript_path: file, cwd: dir, scratchpad_dir: path.join(dir, "scratch"), prompt_id: "p", permission_mode: "default", effort: { level: "medium" }, hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: final, background_tasks: [], session_crons: [] };
   return spawn(GUARD, { ...base, ...extra, ...payload }, { CLAUDE_PROJECT_DIR: dir, ...env }, dir);
@@ -270,7 +278,8 @@ test("Claude lane: every unreadable or unrecognised shape allows and exits 0", (
   allows(spawn(GUARD, "", { CLAUDE_PROJECT_DIR: dir }, dir), "empty stdin");
   allows(spawn(GUARD, "not json {", { CLAUDE_PROJECT_DIR: dir }, dir), "malformed stdin");
   allows(spawn(GUARD, "null", { CLAUDE_PROJECT_DIR: dir }, dir), "null");
-  allows(claudeRun(dir, { final: ASK_NO_DIVIDER, transcript: false, payload: { transcript_path: path.join(dir, "absent.jsonl") } }), "missing transcript");
+  allows(claudeRun(dir, { final: "Working.", transcript: false, payload: { transcript_path: path.join(dir, "absent.jsonl") } }), "missing transcript, a waiting final");
+  assert.match(blocks(claudeRun(dir, { final: ASK_NO_DIVIDER, transcript: false, payload: { transcript_path: path.join(dir, "absent.jsonl") } })), /ASK WITHOUT A REPORT/, "R2: a missing transcript cannot hide an ask");
   allows(claudeRun(dir, { final: ASK_NO_DIVIDER, payload: { last_assistant_message: undefined } }), "payload without last_assistant_message");
   allows(claudeRun(dir, { final: ASK_NO_DIVIDER, payload: { last_assistant_message: 7 } }), "non-string last_assistant_message");
   allows(claudeRun(dir, { final: ASK_NO_DIVIDER, env: { WORKFLOW_KIT_OWNER_DIVIDER: "false" } }), "report-check off switch");
@@ -518,7 +527,7 @@ test("R1-c: both hooks, spawned, finish on the hostile inputs and still exit 0",
 
 test("R1-g: a stale sibling (v2.45.0 or v2.49.0, no stopNudge) skips (d), says so on stderr, and exits 0", () => withDir((dir) => {
   for (const [rev, label] of [["4037608a4f4a26c5ca7295785bb9016d7ed6ddf1", "v2.45.0"], ["64061e29f7475f863bae91ee859ddb46bf9ef910", "v2.49.0"]]) {
-    let old; try { old = execFileSync("git", ["-C", KIT, "show", `${rev}:hooks/guard-owner-comms.mjs`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { continue; }   // no such object here
+    const old = gitShow(rev, "hooks/guard-owner-comms.mjs");
     const h = path.join(dir, `stale-${label}`, ".codex", "hooks"); mkdirSync(h, { recursive: true });
     writeFileSync(path.join(h, "guard-owner-comms.mjs"), old);
     for (const f of ["sensor-stop-notice.mjs", "payload-targets.mjs"]) copyFileSync(path.join(KIT, "hooks", f), path.join(h, f));
@@ -543,11 +552,168 @@ test("R1-h: the divider spelled with the name in capitals always passes (Weiß, 
 
 // ---------- mixed versions during rollout (executed against the base hooks; see the release note) ----------
 test("mixed versions: a v2.49.0 guard passes a v2.50.0 report (it has the divider) but still nudges a waiting stop, so the global rule files are swapped last", () => withDir((dir) => {
-  let old; try { old = execFileSync("git", ["-C", KIT, "show", "64061e29f7475f863bae91ee859ddb46bf9ef910:hooks/guard-owner-comms.mjs"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return; }
+  const old = gitShow("64061e29f7475f863bae91ee859ddb46bf9ef910", "hooks/guard-owner-comms.mjs");
   const h = path.join(dir, "old"); mkdirSync(h, { recursive: true });
   writeFileSync(path.join(h, "guard-owner-comms.mjs"), old);
   const run = (final) => { armed(dir); const file = path.join(dir, "t.jsonl"); writeFileSync(file, [{ type: "user", message: { role: "user", content: "please build it and tell me when it is finished, in full detail" } }, { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: final }] } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
     return spawn(path.join(h, "guard-owner-comms.mjs"), { session_id: "s", transcript_path: file, cwd: dir, hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: final }, { CLAUDE_PROJECT_DIR: dir }, dir); };
   allows(run(SECTION), "a v2.50.0 report has the divider, so the v2.49.0 hook passes it");
   assert.match(blocks(run("Working.")), /OWNER DIVIDER MISSING/, "the v2.49.0 hook still nudges a waiting stop: the Owner side must swap the global rule last");
+}));
+
+
+// ====================================================================================================================
+// v2.50.0 round 2 (R1-R4): fence-aware report boundary, the payload's final message, detectors, linear fence stripping.
+// ====================================================================================================================
+const OPENER_BLOCK = ["```", ONE, "Update <n> · <time> · everything since your message at <time>.", "```"];
+const QUOTED = report(["1. **NEW** **ACTION NEEDED:** paste the new opener into your rules file.", "", ...OPENER_BLOCK]);
+
+test("R1: a complete report that quotes the opener in a paste block passes in both lanes; a wholly fenced report passes; a missing Update line still nudges", () => withDir((dir) => {
+  assert.equal(hasOwnerDivider(QUOTED, "Josh"), true);
+  assert.ok(lastDividerIndex(QUOTED, "Josh") > QUOTED.split("\n").indexOf("```"), "precondition: lastDividerIndex lands INSIDE the fence (the old boundary)");
+  assert.equal(stopNudge(QUOTED, "Josh"), null, "the quoted opener does not hide the real report");
+  allows(claudeRun(dir, { final: QUOTED }), "Claude lane");
+  allows(codexStop(dir, turn(), QUOTED), "Codex lane");
+  // a fenced quote placed BEFORE the real divider
+  const before = [...OPENER_BLOCK, "", report(["**Nothing needed from you.**"])].join("\n");
+  assert.equal(stopNudge(before, "Josh"), null);
+  allows(claudeRun(dir, { final: before })); allows(codexStop(dir, turn(), before));
+  // the whole report inside one fence (every divider is fenced): the fallback keeps it passing
+  const whole = ["```", report(["**Nothing needed from you.**"]), "```"].join("\n");
+  assert.equal(stopNudge(whole, "Josh"), null);
+  allows(claudeRun(dir, { final: whole })); allows(codexStop(dir, turn(), whole));
+  // a fenced divider quote AND a missing Update line: still nudged, in both lanes; a quoted FILLED Update line cannot stand in for the real one
+  const noUpd = report(["1. **NEW** **ACTION NEEDED:** paste this.", "", ...OPENER_BLOCK], [ONE]);
+  assert.match(stopNudge(noUpd, "Josh") ?? "", /REPORT INCOMPLETE.*lacks its `Update/);
+  assert.match(blocks(claudeRun(dir, { final: noUpd })), /REPORT INCOMPLETE/);
+  assert.match(blocks(codexStop(dir, turn(), noUpd)), /REPORT INCOMPLETE/);
+  const filled = report(["1. **NEW** **ACTION NEEDED:** paste this.", "", "```", ONE, "Update 1 · 9:00 AM · everything since your message at 8:00 AM.", "```"], [ONE]);
+  assert.match(stopNudge(filled, "Josh") ?? "", /lacks its `Update/, "an Update line inside a fence is not the report's");
+  // and a missing Needs-you heading with a quote present
+  assert.match(stopNudge(`${ONE}\n${UPD}\n\n${RECAP[0]}\n\n${OPENER_BLOCK.join("\n")}`, "Josh") ?? "", /lacks its `## Needs you`/);
+}));
+
+test("R2: the payload's last_assistant_message IS the final message; the nudge runs before and without the transcript", () => withDir((dir) => {
+  const user = { type: "user", message: { role: "user", content: "please build the check and tell me when you are finished with it, in full" } };
+  const pre = { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Let me check the config and report back." }] } };
+  const tool = { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }] } };
+  const result = { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } };
+  // (a) an EMPTY final after a tool call must not read an earlier preamble as the final: a waiting stop passes
+  allows(claudeRun(dir, { final: "", rows: [user, pre, tool, result] }), "empty final + earlier preamble in the transcript");
+  allows(claudeRun(dir, { final: "Working.", rows: [user, pre, tool, result] }), "Working. + earlier preamble");
+  // (b) a labeled ask in the payload and a transcript holding only tool rows: the report nudge still runs
+  assert.match(blocks(claudeRun(dir, { final: ASK_NO_DIVIDER, rows: [user, tool, result] })), /ASK WITHOUT A REPORT/);
+  assert.match(blocks(claudeRun(dir, { final: ASK_NO_DIVIDER, rows: [] })), /ASK WITHOUT A REPORT/, "an empty transcript");
+  // …and with no transcript_path at all
+  assert.match(blocks(claudeRun(dir, { final: ASK_NO_DIVIDER, payload: { transcript_path: undefined } })), /ASK WITHOUT A REPORT/);
+  allows(claudeRun(dir, { final: "Working.", payload: { transcript_path: undefined } }), "no transcript_path, a waiting final");
+  allows(claudeRun(dir, { final: SECTION, payload: { transcript_path: undefined } }), "no transcript_path, a complete report");
+  // the payload's final feeds the narration and size checks even when the transcript's own last text differs
+  const done = { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Done." }] } };
+  assert.match(blocks(claudeRun(dir, { final: "Let me check the config and report back.", rows: [user, done] })), /narrates the work/, "narration is read from the payload");
+  const short = { type: "user", message: { role: "user", content: "ready to ship?" } };
+  assert.match(blocks(claudeRun(dir, { final: "word ".repeat(400), rows: [short, done] })), /SIZE MISMATCH/, "size is read from the payload");
+  // a legacy transcript-only payload (no last_assistant_message) still gets the rule-1 checks, and no report nudge
+  assert.match(blocks(claudeRun(dir, { final: "Let me check the config and report back.", payload: { last_assistant_message: undefined } })), /narrates the work/);
+  allows(claudeRun(dir, { final: ASK_NO_DIVIDER, payload: { last_assistant_message: undefined } }), "no payload final: the nudge cannot run");
+  // the truthy stop_hook_active rule is unchanged
+  allows(claudeRun(dir, { final: ASK_NO_DIVIDER, payload: { stop_hook_active: true, transcript_path: undefined } }));
+  // the dormant contract still allows before anything else
+  withDir((bare) => allows(claudeRun(bare, { final: ASK_NO_DIVIDER, contract: false, payload: { transcript_path: undefined } }), "no contract: dormant"));
+}));
+
+test("R3: hasLabel skips fenced lines and accepts a leading NEW / open since tag; a quoted label is no ask in either lane", () => withDir((dir) => {
+  for (const f of [G.hasLabel, hasLabel]) {
+    assert.equal(f("```\n**ACTION NEEDED:** x\n```"), false, "fenced label");
+    assert.equal(f("~~~\n**AUTHORIZATION NEEDED:** x\n~~~"), false, "tilde-fenced label");
+    assert.equal(f("```\nx\n```\n**ACTION NEEDED:** y"), true, "a label after a closed fence");
+    assert.equal(f("1. **NEW** **ACTION NEEDED:** run x"), true);
+    assert.equal(f("**open since 9:05 pm** **AUTHORIZATION NEEDED:** push"), true);
+    assert.equal(f("- **NEW** **QUESTION:** old form, tagged"), true);
+    assert.equal(f("**NEW** nothing else"), false);
+    assert.equal(f("**NEW** of **ACTION NEEDED:** mid-line"), false);
+  }
+  const fencedLabel = "Working. For reference the rule reads:\n\n```\n**ACTION NEEDED:** opens a step they must take themselves.\n```";
+  assert.equal(stopNudge(fencedLabel, "Josh"), null);
+  allows(claudeRun(dir, { final: fencedLabel }), "Claude: a quoted label in a waiting stop");
+  allows(codexStop(dir, turn(), fencedLabel), "Codex: a quoted label in a waiting stop");
+  // Codex (b): a fenced label does not clear an unanswered async ask
+  const nothingPlusQuote = report(["**Nothing needed from you.**", "", "```", "**ACTION NEEDED:** quoted", "```"]);
+  assert.match(blocks(codexStop(dir, asked(), nothingPlusQuote)), /request_user_input_async/);
+  // a tagged label with no Needs-you heading is still an ask without a report
+  assert.match(stopNudge("1. **NEW** **ACTION NEEDED:** run x", "Josh") ?? "", /ASK WITHOUT A REPORT/);
+}));
+
+test("R3: a bold question that wraps across source lines is an ask; the paragraph is bounded; a statement is not", () => withDir((dir) => {
+  const ask = (s) => `## Needs you\n\n${s}\n`;
+  for (const f of [G.hasNeedsYouAsk, hasNeedsYouAsk]) {
+    assert.equal(f(ask("1. **NEW** **Should I merge\n   it?** Reply `1 yes`.")), true, "wrapped, tagged");
+    assert.equal(f(ask("1. **Should I merge\n   it?** Reply `1 yes`.")), true, "wrapped, untagged");
+    assert.equal(f(ask("1. **NEW** **Should I merge\n   the whole\n   thing now?** Reply.")), true, "wrapped over three lines");
+    assert.equal(f(ask("1. **NEW** **Nothing to decide\n   here** all fine.")), false, "a wrapped statement");
+    assert.equal(f(ask("1. **Status\n\n   it?**")), false, "a blank line ends the paragraph");
+    assert.equal(f(ask("1. **Done\n2. it?**")), false, "the next list marker ends the paragraph");
+    assert.equal(f(ask("1. **Done\n```\nit?** x\n```")), false, "a fence ends the paragraph");
+    assert.equal(f(ask(`1. **Should I merge\n${"x\n".repeat(10)}it?** y`)), false, "the paragraph is bounded");
+    assert.equal(f(ask("**Nothing needed from you.**\n**Ship it?**")), true, "a second line that opens with bold is its own ask");
+    assert.equal(f("## Needs you\n\n1. **NEW** **Should I merge\n---\nit?**"), false, "a section end ends the paragraph");
+  }
+  const wrapped = report(["1. **NEW** **Should I merge", "   it?** Reply `1 yes`. I recommend yes."]);
+  assert.equal(stopNudge(wrapped, "Josh"), null);
+  allows(codexStop(dir, asked(), wrapped), "(b): a wrapped ask clears it inside a complete report");
+  assert.match(stopNudge("## Needs you\n\n1. **NEW** **Should I merge\n   it?** Reply.", "Josh") ?? "", /ASK WITHOUT A REPORT/, "no divider: a wrapped ask is an ask");
+}));
+
+test("R3: the parity corpus carries every new shape (both polarities) and the two copies agree", () => {
+  const more = [
+    "```\n**ACTION NEEDED:** x\n```", "~~~\n**AUTHORIZATION NEEDED:** x\n~~~", "```\nx\n```\n**ACTION NEEDED:** y", "1. **NEW** **ACTION NEEDED:** run x", "**open since 9:05 pm** **AUTHORIZATION NEEDED:** push",
+    "- **NEW** **QUESTION:** old", "**NEW** nothing else", "**NEW** of **ACTION NEEDED:** mid-line", "## Needs you\n\n1. **NEW** **Should I merge\n   it?** Reply `1 yes`.", "## Needs you\n\n1. **Should I merge\n   it?** Reply.",
+    "## Needs you\n\n1. **NEW** **Nothing to decide\n   here** fine.", "## Needs you\n\n1. **Status\n\n   it?**", "## Needs you\n\n1. **Done\n2. it?**", "## Needs you\n\n1. **Done\n```\nit?** x\n```", "## Needs you\n\n**Nothing needed from you.**\n**Ship it?**",
+    `## Needs you\n\n1. **Should I merge\n${"x\n".repeat(10)}it?** y`, "## Needs you\n\n1. **NEW** **Should I merge\n---\nit?**", QUOTED, "**QUESTION** of scope settled; tests pass.",
+  ];
+  for (const t of more) {
+    assert.equal(G.hasLabel(t), hasLabel(t), `hasLabel ${JSON.stringify(t.slice(0, 60))}`);
+    assert.equal(G.hasNeedsYouAsk(t), hasNeedsYouAsk(t), `hasNeedsYouAsk ${JSON.stringify(t.slice(0, 60))}`);
+  }
+  assert.ok(more.some((t) => G.hasLabel(t)) && more.some((t) => !G.hasLabel(t)));
+  assert.ok(more.some((t) => G.hasNeedsYouAsk(t)) && more.some((t) => !G.hasNeedsYouAsk(t)));
+  const pat = (file, name) => readFileSync(file, "utf8").split("\n").find((l) => l.startsWith(`const ${name} = `));
+  for (const name of ["LABEL_LINE", "FENCE", "NEEDS_HEADING", "SECTION_END", "ASK_OPEN", "ASK_TAG", "ASK_LABEL", "LIST_MARKER"]) assert.equal(pat(GUARD, name), pat(SENSOR, name), name);
+  const body = (file) => { const s = readFileSync(file, "utf8"); const a = s.indexOf("export function hasNeedsYouAsk"); return s.slice(a, s.indexOf("\n}\n", a)); };
+  assert.equal(body(GUARD), body(SENSOR), "the two hasNeedsYouAsk bodies are the same text");
+  const lab = (file) => { const s = readFileSync(file, "utf8"); const a = s.indexOf("function labelIn"); return s.slice(a, s.indexOf("\n}\n", a)); };
+  assert.equal(lab(GUARD), lab(SENSOR), "the two labelIn bodies are the same text");
+});
+
+// ---------- R4: linear fence stripping ----------
+const oldStrip = (s) => s
+  .replace(/^[ \t]*```[\s\S]*?^[ \t]*```[ \t]*$/gm, " ")
+  .replace(/^[ \t]*~~~[\s\S]*?^[ \t]*~~~[ \t]*$/gm, " ")
+  .replace(/```[\s\S]*?```/g, " ");
+test("R4: stripFences gives the same result as the lazy regexes it replaced, on well-formed and odd input (fixed cases and a seeded fuzz)", () => {
+  const fixed = ["", "plain", "```\ncode\n```", "a\n```\ncode\n```\nb", "```py\nx\n```\n", "  ```\nx\n  ```  \n", "~~~\nx\n~~~", "~~~\n```\nx\n```\n~~~", "```\nunterminated\ntext", "x\n```\nunterminated", "``` inline ``` and ``` more ```",
+    "a ```b``` c ```d", "```\n```", "```\n\n```", "````\nx\n````", "```\nx\n````\ny\n```", "~~~\nx\n```\nz\n~~~", "```a\n```b\n```", "text ``` mid\nline ```\n", "```\r\nx\r\n```\r\ny", "```\nx\n```\n```\ny\n```", "```\nx\n```\nafter\n```\nunterminated"];
+  for (const s of fixed) assert.equal(stripFences(s), oldStrip(s), JSON.stringify(s));
+  let seed = 12345;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  const pieces = ["```", "~~~", "  ```", "\t~~~", "text", "``` x", "```py", "", "a ``` b ``` c", "**bold**", "~~~ x", "````", "  ~~~  ", "x"];
+  for (let n = 0; n < 600; n++) {
+    const lines = Array.from({ length: 1 + rnd(9) }, () => pieces[rnd(pieces.length)]);
+    const s = lines.join(n % 7 === 0 ? "\r\n" : "\n");
+    assert.equal(stripFences(s), oldStrip(s), `fuzz ${n}: ${JSON.stringify(s)}`);
+  }
+});
+
+test("R4: hostile finals run in linear time at process level in both lanes (each under 2 s) and still exit 0", () => withDir((dir) => {
+  const cases = { fence: "```x\n".repeat(80000), tilde: "~~~x\n".repeat(80000), inline: "``` a ".repeat(100000), spaces: " ".repeat(100000) + "x", stars: "*".repeat(100000), mixed: "```x\n~~~y\n".repeat(40000) };
+  for (const [k, final] of Object.entries(cases)) {
+    const t0 = Date.now();
+    claudeRun(dir, { final });     // exit 0 asserted inside spawn
+    const ms = Date.now() - t0;
+    assert.ok(ms < 2000, `Claude guard on ${k} took ${ms} ms`);
+    const t1 = Date.now();
+    codexStop(dir, turn(), final);
+    assert.ok(Date.now() - t1 < 2000, `Codex sensor on ${k} took ${Date.now() - t1} ms`);
+  }
+  for (const s of ["```x\n".repeat(2000), "~~~x\n".repeat(2000), "```x\n~~~y\n".repeat(1000)]) assert.equal(stripFences(s), oldStrip(s), "a smaller hostile input still matches the old result");
 }));

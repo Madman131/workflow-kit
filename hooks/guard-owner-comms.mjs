@@ -34,8 +34,12 @@
 //        · REPORT INCOMPLETE: the divider `*******INFORMATION FOR <OWNER>********` is there (the legacy two-line form is
 //          still accepted) but, below it, there is no `Update <n> · <time> · …` line or no `## Needs you` heading.
 //      An empty message, "Working." and any prose with no ask and no divider are waiting stops and PASS; so does a complete
-//      report. Presence only, never form: the recap, the numbers and the compliance lines are not read. It reads the
-//      payload's `last_assistant_message`, not the transcript, and runs only when ALL hold:
+//      report. Presence only, never form: the recap, the numbers and the compliance lines are not read. KNOWN LIMIT: a question
+//      asked in plain prose, with no label and no `## Needs you`, is not seen and passes in both lanes (fail-open by design; the
+//      report rule binds on the agent). The report boundary is the last divider OUTSIDE a code fence (a report that shows the
+//      opener in a paste block still passes; a wholly fenced report passes), and a quoted label in a fence is no ask. It reads the
+//      payload's `last_assistant_message`, not the transcript, and the nudge runs BEFORE the transcript is read (an unreadable or
+//      tool-rows-only transcript cannot hide an ask; the payload's message is also the final message for checks 1 and 2). It runs only when ALL hold:
 //      `hook_event_name` is "Stop" (SubagentStop is its own event), the payload has no `agent_id`, and
 //      `stop_hook_active` is an explicit `false`. It keys NEVER on `agent_type`: a main session started with
 //      `--agent` sends `hook_event_name:"Stop"` WITH `agent_type` and no `agent_id` (observed, Claude Code
@@ -168,10 +172,47 @@ const DEF_SHAPED_RE = /`{1,2}[A-Z][A-Z0-9]{0,7}`{1,2}\s*=\s*/;
 // in a fence, so an adopter who never replaced them does not get someone else's vocabulary treated as
 // their own) and the message checks (quoted evidence is not narration, and a pasted diff is not an
 // over-answer). Handles backtick AND tilde fences; both are valid CommonMark.
-const stripFences = (s) => s
-  .replace(/^[ \t]*```[\s\S]*?^[ \t]*```[ \t]*$/gm, " ")
-  .replace(/^[ \t]*~~~[\s\S]*?^[ \t]*~~~[ \t]*$/gm, " ")
-  .replace(/```[\s\S]*?```/g, " "); // unterminated / inline-adjacent leftovers
+// LINEAR (v2.50.0). The three lazy regexes this replaces (`^[ \t]*```[\s\S]*?^[ \t]*```[ \t]*$`, its `~~~` twin and ```` ```[\s\S]*?``` ````)
+// rescanned the rest of the text from every opener-like line that had no closer, so a 400,000-character final of "```x\n" repeated ran past the
+// hook's 10 s timeout. Same results on well-formed input: a block fence is a line opening with optional spaces then the marker, closed by the
+// next line of optional spaces, the same marker and optional spaces; the whole span becomes one space. An unterminated opener keeps its text, and
+// once one search for a closer has failed no later opener of that kind can succeed, so none searches again. Inline ```...``` pairs follow.
+function stripBlockFences(s, marker) {
+  if (!s.includes(marker)) return s;
+  const lines = s.split("\n"), out = [];
+  const indent = (l) => { let k = 0; while (k < l.length && (l[k] === " " || l[k] === "\t")) k++; return k; };
+  const isOpener = (l) => l.startsWith(marker, indent(l));
+  const isCloser = (l) => {
+    const k = indent(l);
+    if (!l.startsWith(marker, k)) return false;
+    for (let m = k + marker.length; m < l.length; m++) if (l[m] !== " " && l[m] !== "\t" && l[m] !== "\r") return false;
+    return true;
+  };
+  let failed = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (!failed && isOpener(lines[i])) {
+      let j = i + 1;
+      while (j < lines.length && !isCloser(lines[j])) j++;
+      if (j < lines.length) { out.push(lines[j].endsWith("\r") ? " \r" : " "); i = j; continue; }
+      failed = true;
+    }
+    out.push(lines[i]);
+  }
+  return out.join("\n");
+}
+function stripInlineFences(s) {
+  let out = "", pos = 0;
+  for (;;) {
+    const a = s.indexOf("```", pos);
+    if (a < 0) break;
+    const b = s.indexOf("```", a + 3);
+    if (b < 0) break;
+    out += s.slice(pos, a) + " ";
+    pos = b + 3;
+  }
+  return out + s.slice(pos);
+}
+export const stripFences = (s) => stripInlineFences(stripBlockFences(stripBlockFences(s, "```"), "~~~"));
 
 // Read the Owner contract. Returns null (⇒ the sensor is DORMANT and allows) when there is no doc,
 // no heading in the exact shape this hook parses, or an unfilled {{OWNER_NAME}}. Never throws.
@@ -353,34 +394,58 @@ export function hasOwnerDivider(text, ownerName) {
 // ---- rule 8 / rule 10 detectors for stopNudge. DUPLICATED from sensor-stop-notice.mjs (hasLabel, hasNeedsYouAsk), which must not import this
 // file statically (a missing sibling skips only the report check there). The copies are byte-for-byte the same patterns; tests/owner-divider.test.mjs
 // runs both on a corpus and fails if they ever disagree. ----
-// A rule-8 label opens a (possibly bulleted or numbered) line. The two labels of v2.49.0 and the older ones.
-const LABEL_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\*\*[ \t]*(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|DECISION NEEDED|KIT GAP-ACTION NEEDED|ACTION NEEDED|QUESTION)\b/m;
-export const hasLabel = (text) => typeof text === "string" && LABEL_LINE.test(text);
+// A rule-8 label opens a (possibly bulleted or numbered) line, and may follow a **NEW** / **open since <time>** tag span (rule 8 tags every ask).
+// The two labels of v2.49.0 and the older ones. Fenced lines never count (a quoted `**ACTION NEEDED:**` in a code block is an example, not an ask).
+const LABEL_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*(?:NEW|open since[^*\n]*)\*\*[ \t]*)?\*\*[ \t]*(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|DECISION NEEDED|KIT GAP-ACTION NEEDED|ACTION NEEDED|QUESTION)\b/;
+// GUARD ONLY (no copy in the sensor): the two CURRENT labels, which is all the no-divider ask test uses, so a waiting stop whose prose mentions
+// `**QUESTION** of scope settled` is not forced into a report. Trigger (b) in Codex keeps the wide list through `hasLabel`.
+const CURRENT_LABEL_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*(?:NEW|open since[^*\n]*)\*\*[ \t]*)?\*\*[ \t]*(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|ACTION NEEDED)\b/;
+const FENCE = /^(?:`{3,}|~{3,})/;
+function labelIn(text, re) {
+  if (typeof text !== "string") return false;
+  let inFence = false;
+  for (const raw of text.split("\n")) {
+    if (FENCE.test(raw.trim())) { inFence = !inFence; continue; }
+    if (!inFence && re.test(raw)) return true;
+  }
+  return false;
+}
+export const hasLabel = (text) => labelIn(text, LABEL_LINE);
+const hasCurrentLabel = (text) => labelIn(text, CURRENT_LABEL_LINE);
 // Does the text carry a `## Needs you` section with at least one ASK (a bold question, or an AUTHORIZATION NEEDED / ACTION NEEDED label)?
-// Fenced code is ignored. The section runs from the LAST heading to the next `---` line, the next heading of any level, or the end. Linear.
+// Fenced code is ignored. The section runs from the LAST heading to the next `---` line, the next heading of any level, or the end. An ask is read
+// over its PARAGRAPH (its line plus up to seven following lines, stopping at a blank line, a fence, a heading or `---`, the next list marker or the next
+// line that opens with bold), so a bold question that wraps across source lines is one. A leading NEW / open since tag span is skipped. Linear: the
+// paragraph is bounded and its lines are consumed.
 const NEEDS_HEADING = /^##[ \t]+Needs[ \t]+you[ \t]*$/i;
 const SECTION_END = /^(?:-{3,}|#{1,6}[ \t].*)$/;
-const FENCE = /^(?:`{3,}|~{3,})/;
 const ASK_OPEN = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\*\*[ \t]*[^*\s]/;
 const ASK_TAG = /^(?:NEW|open since\b[^*]*)$/i;
 const ASK_LABEL = /^(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|ACTION NEEDED)\b/;
+const LIST_MARKER = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/;
 export function hasNeedsYouAsk(text) {
   if (typeof text !== "string") return false;
+  const lines = text.split(/\r?\n/);
   let inFence = false, inSection = false, found = false;
-  for (const raw of text.split(/\r?\n/)) {
-    const t = raw.trim();
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i], t = raw.trim();
     if (FENCE.test(t)) { inFence = !inFence; continue; }
     if (inFence) continue;
     if (NEEDS_HEADING.test(t)) { inSection = true; found = false; continue; }
     if (!inSection) continue;
     if (SECTION_END.test(t)) { inSection = false; continue; }
     if (found || !ASK_OPEN.test(raw)) continue;
-    // Rule 8 tags each ask NEW or open since <time>; the tag may open the line, so a tag span is skipped and the NEXT bold span is read.
+    let para = raw;
+    for (let n = 1; n < 8 && i + 1 < lines.length; n++) {
+      const next = lines[i + 1], nt = next.trim();
+      if (!nt || FENCE.test(nt) || SECTION_END.test(nt) || LIST_MARKER.test(next) || ASK_OPEN.test(next)) break;
+      para += " " + nt; i++;
+    }
     let from = 0;
     for (let k = 0; k < 2 && !found; k++) {
-      const open = raw.indexOf("**", from) + 2, close = open >= 2 ? raw.indexOf("**", open) : -1;
+      const open = para.indexOf("**", from) + 2, close = open >= 2 ? para.indexOf("**", open) : -1;
       if (open < 2 || close <= open) break;
-      const span = raw.slice(open, close).trim();
+      const span = para.slice(open, close).trim();
       from = close + 2;
       if (ASK_TAG.test(span)) continue;
       if (span.includes("?") || ASK_LABEL.test(span)) found = true;
@@ -422,11 +487,25 @@ export function incompleteReportReason(ownerName, lacks) {
 //   no divider, an ask            -> ask without a report
 //   divider, Update line + Needs  -> null
 //   divider, either one missing   -> ONE combined reason
+// The report's boundary is the LAST divider line that is not inside a fenced block (a report that quotes its own opener in a paste block still has
+// the real one above); if every divider is fenced, the last one overall, so a wholly fenced report still passes. Below an UNFENCED boundary only
+// unfenced lines count, so a quoted `Update 1 · …` cannot stand in for the real one; below a fenced fallback every line counts.
+function fencedLines(lines) {
+  const out = new Array(lines.length);
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (FENCE.test(lines[i].trim())) { inFence = !inFence; out[i] = true; continue; }
+    out[i] = inFence;
+  }
+  return out;
+}
 export function stopNudge(text, ownerName) {
   if (typeof text !== "string" || typeof ownerName !== "string" || !ownerName.trim()) return null;
-  const at = lastDividerIndex(text, ownerName);
-  if (at < 0) return hasLabel(text) || hasNeedsYouAsk(text) ? askWithoutReportReason(ownerName) : null;
-  const below = text.split(/\r?\n/).slice(at + 1);
+  const lines = text.split(/\r?\n/), fenced = fencedLines(lines);
+  let at = lastDividerIndex(lines.map((l, i) => (fenced[i] ? "" : l)).join("\n"), ownerName), onlyUnfenced = true;
+  if (at < 0) { at = lastDividerIndex(text, ownerName); onlyUnfenced = false; }
+  if (at < 0) return hasCurrentLabel(text) || hasNeedsYouAsk(text) ? askWithoutReportReason(ownerName) : null;
+  const below = lines.filter((_, i) => i > at && !(onlyUnfenced && fenced[i]));
   const lacks = [];
   if (!below.some((l) => UPDATE_LINE.test(l))) lacks.push("its `Update <n> · <time> · everything since your message at <time>.` line");
   if (!below.some((l) => NEEDS_HEADING.test(l.trim()))) lacks.push("its `## Needs you` section after a --- line");
@@ -438,9 +517,8 @@ function main(raw) {
   if (process.env.WORKFLOW_KIT_COMMS_GUARD === "false") return ALLOW();
   let input;
   try { input = JSON.parse(raw); } catch { return ALLOW(); }
-  if (input?.stop_hook_active) return ALLOW();               // already continuing from a block — never loop
-  const file = input?.transcript_path;
-  if (typeof file !== "string" || !file) return ALLOW();
+  if (input === null || typeof input !== "object") return ALLOW();
+  if (input.stop_hook_active) return ALLOW();                // already continuing from a block — never loop
 
   const projectRoot = path.resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd());
   const contract = ownerContract(projectRoot);
@@ -462,12 +540,25 @@ function main(raw) {
     } catch { /* fail open */ }
   }
 
-  let entries;
-  try {
-    entries = readTail(file).split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
-  } catch { return ALLOW(); }
+  // Rule 10 (v2.50.0) FIRST, from the payload alone: ask-without-report or an incomplete report, never a missing divider on a waiting stop. It does not
+  // depend on the transcript, so an unreadable transcript, or one holding only tool rows, cannot hide an ask. Only a real MAIN-session Stop payload
+  // qualifies (see the header).
+  const mainStop = process.env.WORKFLOW_KIT_OWNER_DIVIDER !== "false" &&
+    input.hook_event_name === "Stop" && !("agent_id" in input) && input.stop_hook_active === false &&
+    typeof input.last_assistant_message === "string";
+  const nudge = mainStop ? stopNudge(input.last_assistant_message, contract.ownerName) : null;
+  const blockWith = (reason) => { process.stdout.write(JSON.stringify({ decision: "block", reason })); process.exit(0); };
 
-  let finalAnswer = null, lastUser = null;
+  const file = input.transcript_path;
+  let entries = null;
+  if (typeof file === "string" && file) {
+    try { entries = readTail(file).split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { entries = null; }
+  }
+  if (!entries) return nudge ? blockWith(nudge) : ALLOW();   // no readable transcript: the rule-1 checks cannot run; the nudge still can
+
+  // The FINAL message is the payload's `last_assistant_message` when the payload carries a string (a real Stop payload; empty means an empty final, so
+  // no narration or size check), else the last assistant text in the transcript (a transcript-only payload).
+  let finalAnswer = typeof input.last_assistant_message === "string" ? input.last_assistant_message.trim() : null, lastUser = null;
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
     // Subagent turns land in the SAME transcript with isSidechain:true, and a subagent's PROMPT is a
@@ -481,7 +572,7 @@ function main(raw) {
     if (finalAnswer === null && role === "assistant") { finalAnswer = text; continue; }
     if (finalAnswer !== null && role === "user") { lastUser = text; break; }
   }
-  if (!finalAnswer) return ALLOW();
+  if (!finalAnswer) return ALLOW();                          // an empty final (or no assistant prose in a transcript-only payload): nothing to check; the nudge was null for it
   // Keep only what the Owner actually typed (harness-injected blocks removed, never the whole turn).
   lastUser = lastUser ? ownerTypedText(lastUser) : "";
 
@@ -512,16 +603,9 @@ function main(raw) {
     if (isShortQuestion && !wantsDetail && aWords > OVER_ANSWER_WORDS) {
       reasons.push(
         `SIZE MISMATCH: ${contract.ownerName} asked ${qWords} words ("${lastUser.replace(/\s+/g, " ").slice(0, 70)}") and you answered with ~${aWords} words of prose. ` +
-        `Rule 1: a yes/no question gets a line or two as its answer in the report's first recap bullet (rule 10), never an inventory. OFFER the detail, do not deliver it unasked.`);
+        `Rule 1: a yes/no question gets a line or two as its answer in the report's first bullet (rule 10), never an inventory. OFFER the detail, do not deliver it unasked.`);
     }
   }
-
-  // Rule 10 (v2.50.0), after every early return above: ask-without-report or an incomplete report, never a missing divider on a waiting stop.
-  // Only a real MAIN-session Stop payload qualifies (see the header).
-  const mainStop = process.env.WORKFLOW_KIT_OWNER_DIVIDER !== "false" &&
-    input.hook_event_name === "Stop" && !("agent_id" in input) && input.stop_hook_active === false &&
-    typeof input.last_assistant_message === "string";
-  const nudge = mainStop ? stopNudge(input.last_assistant_message, contract.ownerName) : null;
 
   if (!reasons.length && nudge) {
     process.stdout.write(JSON.stringify({ decision: "block", reason: nudge }));

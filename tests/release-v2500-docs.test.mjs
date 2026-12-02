@@ -15,6 +15,7 @@ const flat = (p) => read(p).replace(/\s+/g, " ");
 const words = (p) => read(p).split(/\s+/).filter(Boolean).length;
 const TMPL = "templates/OWNER_COMMS.md.tmpl";
 const O = "{{OWNER_NAME}}";
+const BASE = "64061e29f7475f863bae91ee859ddb46bf9ef910";
 const note = () => { const r = flat("README.md"); return r.slice(r.indexOf("## What's new in v2.50.0"), r.indexOf("## What's new in v2.49.0")); };
 const rule = (n) => { const t = flat(TMPL); return n === 8 ? t.slice(t.indexOf("8. **Questions and recommendations never blend in"), t.indexOf("9. **A wall of text")) : t.slice(t.indexOf("10. **Keep "), t.indexOf("shorthand — THEIRS")); };
 
@@ -172,9 +173,39 @@ test("the hooks keep the contract: stopNudge exported, the stale test requires i
   const mod = await import("../hooks/guard-owner-comms.mjs");
   for (const r of [mod.askWithoutReportReason("Josh"), mod.incompleteReportReason("Josh", ["x"])]) assert.doesNotMatch(r, /numbers permanent|No change since my last message|Still working|## Compliance check|last thing in the message/i);
   // The registrations did not change since v2.49.0 (history, not the working tree: a later release may edit them on purpose).
-  let diff = "";
-  try { diff = execFileSync("git", ["-C", KIT, "diff", "--name-only", "64061e29f7475f863bae91ee859ddb46bf9ef910", "HEAD", "--", "templates/settings.json", "codex", "hooks/payload-targets.mjs"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return; }
+  // R6: a missing base object FAILS this test (a shallow clone must not turn the pin into a pass).
+  try { execFileSync("git", ["-C", KIT, "cat-file", "-e", `${BASE}^{commit}`], { stdio: "ignore" }); } catch { assert.fail(`base commit ${BASE} is not in this checkout: fetch full history; this pin compares against it`); }
+  const diff = execFileSync("git", ["-C", KIT, "diff", "--name-only", BASE, "HEAD", "--", "templates/settings.json", "codex", "hooks/payload-targets.mjs"], { encoding: "utf8" });
   assert.equal(diff.trim(), "", "no settings, Codex config or payload-targets change, so no adopter re-trusts");
+  // …and the Codex Stop registration is GENERATED in bin/init.mjs: the lines that register the Stop hook must be byte-identical to base.
+  const regLines = (src) => src.split("\n").filter((l) => /sensor-stop-notice|^\s*Stop: \[/.test(l));
+  // kit-guard:no-install — this only reads bin/init.mjs from git (`git show`); it never runs it
+  const atBase = regLines(execFileSync("git", ["-C", KIT, "show", `${BASE}:bin/init.mjs`], { encoding: "utf8" })), now = regLines(read("bin/init.mjs"));
+  assert.ok(atBase.length >= 3 && atBase.some((l) => /entry\("sensor-stop-notice\.mjs"/.test(l)), "the extraction finds the registration lines at base");
+  assert.deepEqual(now, atBase, "the Codex Stop registration source in bin/init.mjs is byte-identical to v2.49.0");
+});
+
+test("round 2 text: rule 1 says the report's first bullet, the dormancy claims are scoped, and the plain-prose limit is stated", () => {
+  const t = flat(TMPL);
+  assert.match(t, /that is the length of the answer in the report's first bullet \(rule 10\)\./);
+  assert.match(t, /\*\*The answer still leads, in the report's first bullet; rule 10 lays out the message\.\*\*/);
+  for (const f of [TMPL, "hooks/guard-owner-comms.mjs", "skills/humanize/BULLET.md", "README.md", "PORTABILITY.md"]) assert.doesNotMatch(flat(f).replace(/## What's new in v2\.49\.0[\s\S]*/, ""), /first recap bullet/, `${f}: the quick-answer report may skip the recap, so rule 1 says first bullet`);
+  const n = note();
+  assert.match(n, /In Claude the whole guard is dormant until `core\/OWNER_COMMS\.md` names the Owner; in Codex only check \(d\) is \(it needs the contract\), while \(a\) and \(b\) still run without one\./);
+  assert.doesNotMatch(n, /Both stay dormant until/);
+  const p = flat("PORTABILITY.md");
+  assert.match(p, /3\. \*\*It is dormant until armed, and it samples three things\.\*\*/);
+  assert.doesNotMatch(p, /only ever samples two failure modes|an ask must be bolded, bulleted and labeled/);
+  assert.match(p, /an ask is a bold plain question under `## Needs you` and only `\*\*AUTHORIZATION NEEDED:\*\*` and `\*\*ACTION NEEDED:\*\*` carry labels/);
+  assert.match(p, /only \(d\) needs the Owner contract: without one it is dormant while \(a\) and \(b\) still run/);
+  for (const [name, text] of [["README note", n], ["PORTABILITY", p]]) {
+    assert.match(text, /A question asked in plain prose, with no label and no `## Needs you` section, passes unseen in both lanes|a question asked in plain prose, with no label and no `## Needs you` section, passes unseen in both lanes/i, `${name}: the plain-prose limit`);
+    assert.match(text, /A label or an opener quoted inside a code fence/i, `${name}: fenced quotes`);
+    assert.match(text, /(?:NEW|`\*\*NEW\*\*`)[^.]*tag/, `${name}: the tag`);
+    assert.match(text, /wraps over several source lines/, `${name}: wrapped bold`);
+  }
+  assert.match(read("hooks/guard-owner-comms.mjs").replace(/\n\/\/\s*/g, " "), /a question asked in plain prose, with no label and no `## Needs you`, is not seen and passes in both lanes/);
+  assert.match(n, /its fence stripping is now linear/);
 });
 
 test("the release note says what changed, the mixed-version behaviour, the limits and the adopter steps", () => {
