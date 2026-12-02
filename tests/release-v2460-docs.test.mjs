@@ -32,9 +32,10 @@ test("OWNER_COMMS reconciles rules 1 and 8 and the header note with rule 10", ()
 
 test("PORTABILITY says what the divider check does, where it is dormant and that it fails open", () => {
   const p = flat("PORTABILITY.md");
-  assert.match(p, /`sensor-stop-notice` \(Stop; blocks ONCE so a PM stop reaches its Architect, an Owner ask reaches the Owner under the rule-10 layout and, since v2\.46\.0, an Owner-facing final carries the rule-10 divider\)/);
-  assert.match(p, /\*\*Rule 10, the divider \(v2\.46\.0\), is a third check, and it is presence only\. Since v2\.49\.0 rule 10 is the whole four-part layout/);
-  assert.match(p, /It is dormant without a completed Owner contract and allows on every doubt/);
+  // v2.50.0 re-pin: the check is the report nudge (an ask with no report, an incomplete report); the divider is its first line.
+  assert.match(p, /`sensor-stop-notice` \(Stop; blocks ONCE so a PM stop reaches its Architect, an Owner ask reaches the Owner inside a rule-10 report and, since v2\.50\.0, an Owner-facing final that asks without a report or carries an incomplete one is nudged; a stop that only waits passes\)/);
+  assert.match(p, /\*\*Rule 10, the report \(v2\.50\.0\), is a third check, and it reads presence only\.\*\*/);
+  assert.match(p, /It fails OPEN: it is dormant without a completed Owner contract and allows on every doubt/);
   assert.match(p, /`--agent` main session sends `agent_type` WITHOUT `agent_id` \(observed\) and is checked/);
   assert.match(p, /skips headless `codex exec` seats/);
   assert.match(p, /`WORKFLOW_KIT_OWNER_DIVIDER="false"`/);
@@ -47,7 +48,7 @@ test("the README note states the no-repeat change, the (c) narrowing and the SKI
   assert.match(n, /\*\*No change since my last message\.\*\*/);
   assert.match(n, /trigger \(c\) now applies only to a final with no divider/);
   assert.match(n, /`skills\/orchestrate\/SKILL\.md` line "and is re-listed only when something changed \(rule 8\)"/);
-  assert.match(flat("PORTABILITY.md"), /trigger \(c\) applies only to a final with NO divider/);
+  assert.match(flat("PORTABILITY.md"), /Trigger \(c\), "an earlier labeled ask stays last", was removed in v2\.50\.0/, "v2.50.0: (c) is retired");
 });
 
 test("the README note says what changed, the measured facts, the residuals and what adopters copy", () => {

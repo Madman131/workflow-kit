@@ -24,8 +24,8 @@ test("orchestrate SKILL carries no-silent-stop and the Owner action staying last
   assert.match(s, /Architect's one-shot idle subscription/);
   assert.match(s, /an Owner pause gets one notice, then quiet/);
   assert.match(s, /never only an async question tool/);
-  // v2.49.0: the ask goes under `## Needs you`; the "re-listed only when something changed" clause moved out of the SKILL (rule 8 lists every open ask at every stop).
-  assert.match(s, /An Owner ask goes in the final message's `## Needs you` \(rules 8, 10\), never only an async question tool\./);
+  // v2.50.0: a stop that only waits writes no report (rule 10); the ask goes in the report's `## Needs you`.
+  assert.match(s, /A stop that only waits updates the checklist and writes no report; an Owner ask goes in the report's `## Needs you` \(rules 8, 10\), never only an async question tool\./);
   assert.doesNotMatch(s, /re-listed only when something changed/);
   assert.match(s, /ask routing: `core\/REVIEW\.md` § External gate/);
 });

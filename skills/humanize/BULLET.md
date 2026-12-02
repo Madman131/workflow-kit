@@ -35,7 +35,7 @@ above claims it. That default is the rule; it typically lands around three quart
 in structure, but do not count words — the default is what you follow. A short message may have
 nothing to convert; that is a pass, not a miss.
 
-No one-item lists, and no thought split across two bullets; both are sentences. One exception: in the rule 10 summary (`core/OWNER_COMMS.md`) the first bullet IS that answer sentence, even alone. Lead each bullet
+No one-item lists, and no thought split across two bullets; both are sentences. One exception: in the rule 10 report (`core/OWNER_COMMS.md`) the first recap bullet IS that answer sentence, even alone. Lead each bullet
 with the thing itself in **bold**.
 
 ## Then

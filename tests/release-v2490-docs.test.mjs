@@ -34,7 +34,7 @@ test("rule 1, rule 8 and the header agree with rule 10 on a short answer, a quie
   assert.doesNotMatch(t, /a line or two and a stop/);
   assert.doesNotMatch(t, /A turn with nothing new is the divider and one line/, "v2.50.0: a turn with nothing new writes no report");
   assert.match(t.replace(/ > /g, " "), /in Codex, after an unanswered async ask, trigger \(b\) passes on a rule-8 label anywhere in the message or a bold question under `## Needs you`/);
-  assert.match(flat("PORTABILITY.md"), /\(a rule-8 label anywhere in the message clears it, or a bold question under `## Needs you`\)/);
+  assert.match(flat("PORTABILITY.md"), /after an unanswered async ask it clears on a rule-8 label or a bold question under `## Needs you`/);
   for (const f of ["templates/CLAUDE.md.tmpl", "templates/AGENTS.md.tmpl"]) {
     assert.match(flat(f), /a heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 10\./, f);
     assert.doesNotMatch(flat(f), /heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 8/, f);
@@ -97,8 +97,8 @@ test("lane-declare says whose declaration the guard reads, within its budget", (
   assert.ok(words("skills/lane-declare/SKILL.md") <= 350);
   assert.match(b, /`T3` is accepted mechanically; proving its lineage is doctrine\. A missing or invalid tier blocks: `malformed` for `in-thread`, `exempt-tier-missing` for `exempt`\./);
   assert.match(flat("skills/humanize/BULLET.md"), /1\. the one-sentence answer, first line of the message \(rule 1\);/, "the six-item list names no bullet: the lone-bullet exception is stated once");
-  assert.equal((flat("skills/humanize/BULLET.md").match(/first bullet/g) || []).length, 1, "stated once");
-  assert.match(flat("skills/humanize/BULLET.md"), /in the rule 10 summary \(`core\/OWNER_COMMS\.md`\) the first bullet IS that answer sentence, even alone\./);
+  assert.equal((flat("skills/humanize/BULLET.md").match(/first (?:recap )?bullet/g) || []).length, 1, "stated once");
+  assert.match(flat("skills/humanize/BULLET.md"), /in the rule 10 report \(`core\/OWNER_COMMS\.md`\) the first recap bullet IS that answer sentence, even alone\./);
   assert.match(flat("skill-shims/claude/lane-declare.md"), /in each checkout you write or commit in/);
   assert.doesNotMatch(flat("skill-shims/claude/lane-declare.md"), /both places it is read/);
 });

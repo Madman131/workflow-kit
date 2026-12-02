@@ -13,7 +13,7 @@ Doctrine:
 
 ## When
 For a multi-thread program with gates. One chip = one changeset = one version,
-ordered; each verifies its predecessor landed. Never let two chips write one repo.
+ordered; each verifies its predecessor landed.
 
 ## The roles
 | Role | Owns | Never |
@@ -43,13 +43,14 @@ Owner-facing asks and layout are governed solely by `core/OWNER_COMMS.md` rules 
 An unsure consult never times out, waiting rather than becoming authority. **Never end a turn on a
 consult or a wait:** send it, name what you do meanwhile, and do it. **No silent stop:** a PM ending a turn with work owed first sends its Architect `STOP:` reason, next
 action, who must act (Claude backstop: Architect's one-shot idle subscription); an Owner pause gets one
-notice, then quiet. An Owner ask goes in the final message's `## Needs you` (rules 8, 10), never only an async
-question tool. Review availability, ask routing:
+notice, then quiet. A stop that only waits updates the checklist and writes no report; an Owner ask goes in the report's
+`## Needs you` (rules 8, 10), never only an async question tool. Review availability, ask routing:
 `core/REVIEW.md` § External gate; authority unchanged.
 
 ## Standing duties
 - Before PM local integration in a primary clone: clean, on the target branch, pure fast-forward; otherwise
   Principal selects reconciliation or Owner decision.
+- Keep the checklist current; stop silently while waiting (rule 10).
 - Surface stale worktrees (merge-type proof, occupancy refusal: `.agents/skills/orchestrate/PROTOCOLS.md`)
   and route persistent-architect work through `core/WORKFLOW.md` § Architectural consult routing.
 
@@ -115,5 +116,4 @@ armed hook walls the cadence (terminal states, batch caps, path ownership). No c
 gave a GO. `guard-brief-rung` denies a brief WRITE lacking a fresh, session- and
 target-bound, SINGLE-USE record of executed checks — proving such a RECORD EXISTS, never that its
 commands were run or were the right ones. The kit ships controls for the declaration and the commit
-floor; their lane, trust, fresh-clone and bypass limits are in workflow-kit's `PORTABILITY.md` — and a rung you
-did not name is a rung you did not run.
+floor; their lane, trust, fresh-clone and bypass limits are in workflow-kit's `PORTABILITY.md`.
