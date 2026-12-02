@@ -2028,8 +2028,9 @@ function main() {
     `mechanical floor that binds every lane. Do not imply otherwise to your team.`,
   );
   item(
-    `The Stop hook guard-owner-comms.mjs is a SENSOR that fails OPEN — it nudges a rule-1 miss,`,
-    `an ask with no report, or an incomplete rule-10 report AFTER the message is already sent, and a clean run proves nothing.`,
+    `The Stop hook guard-owner-comms.mjs is a SENSOR that fails OPEN — it nudges a rule-1 miss (narration, or a short`,
+    `question answered at length; skipped for a message that carries the divider) AFTER the message is already sent, and a clean run proves nothing.`,
+    `It never checks a report's shape, an ask or an Update line; rules 8 and 10 bind on the agent. The Codex sensor checks only (a) and, after an unanswered async ask, (b).`,
     `Never describe it to your team as enforcement. Off switch: WORKFLOW_KIT_COMMS_GUARD=false.`,
   );
 

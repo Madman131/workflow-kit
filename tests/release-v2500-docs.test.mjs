@@ -134,6 +134,10 @@ test("init leaves {{DEPLOY_STEP}} as a visible placeholder and names it in the p
     assert.equal(r.status, 0, r.stderr);
     assert.match(readFileSync(path.join(dir, "core", "BINDINGS.md"), "utf8"), /## Deploy step \(what "mpd" covers\)\n\{\{DEPLOY_STEP\}\}/);
     assert.match(r.stdout + r.stderr, /core\/BINDINGS\.md \{\{DEPLOY_STEP\}\} — what runs after a merge, measured from this repo/);
+    // The post-run checklist describes what the Claude guard really does: rule 1 only, never a report's shape (gate round 3).
+    assert.match(r.stdout + r.stderr, /nudges a rule-1 miss \(narration, or a short\s+question answered at length; skipped for a message that carries the divider\)/);
+    assert.match(r.stdout + r.stderr, /It never checks a report's shape, an ask or an Update line/);
+    assert.doesNotMatch(r.stdout + r.stderr, /an ask with no report|incomplete rule-10 report/);
     const owner = readFileSync(path.join(dir, "core", "OWNER_COMMS.md"), "utf8");
     assert.match(owner, /^10\. \*\*How Alex is kept informed\.\*\*/m);
     assert.match(owner, /Alex gives an instruction and walks away\./);
@@ -225,13 +229,13 @@ test("the release note says what changed, that the hooks check presence only, th
     /Trigger \(c\) .* and check \(d\) .* are removed, not dormant: the sensor no longer reads `guard-owner-comms\.mjs`, the Owner contract or the rollout's `session_meta`\./,
     /`WORKFLOW_KIT_OWNER_DIVIDER` switched only the removed divider check and is now ignored\./,
     /\*\*Mixed versions, executed\.\*\* A v2\.49\.0 hook still forces a divider on every stop/,
-    /So the hooks go in first and the Owner's global rule files are swapped LAST; there is no longer any pairing constraint/,
+    /So the hooks go in first and the Owner's global rule files are swapped LAST; copy the two hooks together/,
     /\| "Working\." \| block, "OWNER DIVIDER MISSING" \| pass \| block \| pass \|/,
     /\*\*Known limits\.\*\* A stop that asks something but carries no report is not caught in either lane, except by Codex's async-ask trigger \(b\); no report shape is checked in either lane/,
     /\*\*Not changed\.\*\* No `templates\/settings\.json` or `\.codex\/hooks\.json` entry/,
     /\*\*hooks first, the Owner's global rule files last\*\*/,
     /Byte-copy `hooks\/guard-owner-comms\.mjs` and `hooks\/sensor-stop-notice\.mjs` into BOTH `\.claude\/hooks\/` and `\.codex\/hooks\/` \(byte-identical; show a blob proof/,
-    /The two files no longer depend on each other\./,
+    /Copy both together: an old sensor reads the guard, so a mixed pair warns "stale"\./,
     /never `init --force` over local files/,
     /Record the repo's deploy step once in `core\/BINDINGS\.md`/,
     /kit = fast-forward the primary clone, then `npm run sync:orchestrate-user`; PA = the My Desk PM fast-forwards the primary and copies `\.codex\/hooks` after the SL check; macro-tracker = fast-forward the primary, no server restart; health-hub = fast-forward the clone under D-377 \(no restart, nothing under `src\/`\); restock-watch = fast-forward under D-382 \(no launchd load\); LPB and nexusbot = nothing deploys; MRR = measured in its leg/,
@@ -246,4 +250,16 @@ test("history is untouched: the v2.49.0 and v2.48.1 notes are still in the READM
   assert.match(r, /^## What's new in v2\.49\.0 — one four-part message layout for the Owner, and small repairs$/m);
   assert.match(r, /^## What's new in v2\.48\.1 — a PM can dispatch a brief into another session's worktree again$/m);
   assert.ok(r.indexOf("## What's new in v2.50.0") < r.indexOf("## What's new in v2.49.0"));
+});
+
+test("the pairing order, the (b) limits and the PORTABILITY trigger count are stated truthfully (gate round 3)", () => {
+  const n = note(), p = flat("PORTABILITY.md");
+  assert.match(n, /copy the two hooks together, in one changeset/);
+  assert.match(n, /an OLD \(v2\.49\.0\) sensor beside the v2\.50\.0 guard prints a "stale" warning/);
+  assert.doesNotMatch(n, /no longer any pairing constraint|The two files no longer depend on each other/);
+  assert.match(n, /a blockquoted one \(`> ## Needs you`\) does not/);
+  for (const limit of ["a two-line divider written with Windows line endings", "`## Needs you ##`", "a blockquoted heading", "a pathological 100,000-space pad"]) assert.ok(n.includes(limit), limit);
+  assert.match(p, /the two triggers, \(a\) and \(b\), are in the hook's header/);
+  assert.doesNotMatch(p, /the three triggers|"ask stays last" trigger|inside a quotation/);
+  assert.match(p, /a fenced or bare divider or `## Needs you` heading, not by a blockquoted one/);
 });

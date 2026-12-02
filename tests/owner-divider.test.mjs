@@ -152,7 +152,7 @@ const CORRECT_LEGACY = CORRECT.replace(ONE, `${STARS}\nINFORMATION FOR JOSH`);
 // D-379: CORRECT above carries labeled asks, which would mask a (b) that reads only labels. This is the shape rule 8 teaches for an ordinary ask.
 const SINGLE = report(["1. **Should I merge it?** **NEW** Reply `1 yes`. I recommend yes: the suite is green.", "   a) yes", "   b) no"]);
 
-// ---------- stopNudge: the one predicate both lanes use ----------
+// ---------- fixtures for the removed shape checks: asks with no report, which no hook nudges any more ----------
 const ASK_NO_DIVIDER = "Status.\n\n**ACTION NEEDED:** run the build in the primary clone.";
 const NEEDS_NO_DIVIDER = "Waiting.\n\n## Needs you\n\n1. **Should I merge it?** Reply `1 yes`. I recommend yes: the suite is green.";
 
