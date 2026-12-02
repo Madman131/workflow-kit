@@ -22,7 +22,7 @@ test("orchestrate SKILL carries no-silent-stop and the Owner action staying last
   const s = flat("skills/orchestrate/SKILL.md");
   assert.match(s, /\*\*No silent stop:\*\* a PM ending a turn with work owed first sends its Architect `STOP:` reason, next action, who must act/);
   assert.match(s, /Architect's one-shot idle subscription/);
-  assert.match(s, /an Owner pause updates the checklist and writes no report, then quiet \(rule 10\)/);
+  assert.match(s, /once reported, an Owner pause is quiet; a new blocker or risk is a report/);
   assert.match(s, /never only an async question tool/);
   // v2.50.0: a stop that only waits writes no report (rule 10); the ask goes in the report's `## Needs you`.
   assert.match(s, /An Owner ask goes in the report's `## Needs you` \(rules 8, 10\), never only an async question tool\./);

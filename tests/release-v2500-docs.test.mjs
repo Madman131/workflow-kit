@@ -25,75 +25,75 @@ test("version is 2.50.0 everywhere", () => {
   assert.match(read("README.md"), /^# workflow-kit — v2\.50\.0$/m);
 });
 
-// Every sentence of the approved rule's sections 1, 2, 4 and the Always paragraph, with {{OWNER_NAME}} for the name and "they" for he/his/him.
-const RULE10 = [
-  `${O} gives an instruction and walks away.`,
-  "While the thread works, they glance at its checklist.",
-  "When it needs them, they read **only the newest report** and never scroll above it.",
-  "**1. While you work: the checklist is the only update.**",
-  "Keep the thread's checklist current (Claude: the task list; Codex: the plan tool).",
-  `Write each step in plain words, so ${O} can see "what it's doing, how it's coming along and how much is left".`,
-  'Tick steps as they finish, add new ones as they appear, and put progress news into the step itself (e.g. "Full test run on the combined result: passing so far").',
-  "Never clear or restart the checklist.",
-  "Finished steps stay ticked, so the list stays on screen as a record when the work is done; new work adds steps below.",
-  `While the thread waits on ${O}, its last step reads "Waiting on you: <what for>".`,
-  `A turn that stops only to wait on your own work (a builder, a review, a test run, another thread), or has nothing new for ${O}, updates the checklist and writes no update sentences: no divider, no summary, no asks.`,
-  'If a closing line is unavoidable, it is the one word "Working." The last report still stands.',
-  `**2. When the thread stops for ${O}: one report.**`,
-  `The thread stops for ${O} when it needs their decision or authorization, when the work is finished, when it is blocked or has found a risk, or when it answers a message from them.`,
-  "End that turn with the report. It opens with these two lines:",
-  `*******INFORMATION FOR ${O}******** Update <n> · <time> · everything since your message at <time>.`,
-  `Then a recap in bullets, written in a layman's words so ${O} truly understands it and remembers the details.`,
-  `Each bullet opens with its point in **bold**: a plain sentence that ${O} can read on its own and skip the rest.`,
-  "After the bold comes one short sentence of detail at most, with no technical terms.",
-  "No padding, at most seven bullets, in three parts, in this order:",
-  `**What we're working on and why:** the goal, and why it matters to ${O}.`,
-  "**What's done:** everything since their last message, not just this turn.",
-  "**Where we are:** what is left, and what the asks below unblock.",
-  'The newest report stands alone, so never write "as above".',
-  "Number reports 1, 2, 3 in the thread, and take times from the clock.",
-  `A report that only answers a quick question from ${O} may answer it in a bullet or two and skip the recap.`,
-  "**3. Then `---` and `## Needs you`.** Every ask lives here, and only here, written as rule 8 says.",
-  "**4. Ping their phone with every report.** Send one push notification (Claude: `PushNotification`) of under 200 characters that names the thread and what it needs, e.g. \"Kit: 1 approval needed: push MRR's update?\".",
-  "Never ping for a checklist update. Where no push tool exists, skip it.",
-  `**Always.** Use ${O}'s words: say what the thing does for them, and leave out commit numbers, branch, chip and seat names; a commit number appears only inside a line they must paste.`,
-  `${O} answers in the thread they are reading, and that thread carries their answer onward; send them to another thread only when the app refuses a relayed answer, then name the thread and give one line to paste.`,
-  "If the app adds a next-step box, its question is one ask's text copied word for word.",
-];
-const RULE8 = [
-  "List every open ask once, NEW asks first, each tagged **NEW** or **open since <time>**.",
-  `Number them 1, 2, 3 in every report, starting again at 1 each time; ${O}'s reply uses the newest report's numbers.`,
-  `An open ask keeps its exact wording until ${O} answers it.`,
-  "One ask is a bold plain question, the exact reply to type, and one line of why with your recommendation. Letter its options a), b), c).",
-  `\`**AUTHORIZATION NEEDED:**\` opens an ask for a go-ahead only ${O} can give (a push, money, credentials, anything irreversible). Say in plain words what a yes allows; they reply \`1 yes\`.`,
-  "Under it write three one-sentence lines, the only compliance check in the report: **Rule #1** (the harm or need), **KISS / Root cause** (why this is the smallest fix for the cause), **Zoom Out** (why it is worth the cost, and where it stops). A check that fails says so.",
-  "`**ACTION NEEDED:**` opens a step they must take themselves. Put the command or paste line in its own code block.",
-  "With no asks, the section is one line: **Nothing needed from you.**",
-];
+// ---- The approved rule, embedded VERBATIM (sha256 ac3149936dd3ae23c0f0f0003beefba177f8c996a40250ca7b0e01ef789bbe18 as approved), sections 1, 2, 4 and the
+// Always paragraph, the instruction sentence, the heading and the first sentence of section 3 (the section-3 bullets are rule 8's, below). The kit
+// generalises it by exactly the SUBS below and adds exactly the ADDITIONS below; the template's rule must EQUAL the result, so an ADDED, dropped or
+// changed sentence anywhere in the rule turns the test red (it is a whole-rule comparison, not a list of sentences that must be present).
+const APPROVED_10 = `10. **How Josh is kept informed.**
+Josh gives an instruction and walks away. While the thread works, he glances at its checklist. When it needs him, he reads **only the newest report** and never scrolls above it.
 
-test("rule 10 carries every sentence of the approved text, in order, with the name and pronouns generalised", () => {
-  const r10 = rule(10);
-  assert.ok(r10.startsWith(`10. **How ${O} is kept informed.**`));
-  let at = 0;
-  for (const s of RULE10) { const i = r10.indexOf(s, at); assert.ok(i >= 0, `present, in order: ${s}`); at = i + s.length; }
+**1. While you work: the checklist is the only update.**
+- Keep the thread's checklist current (Claude: the task list; Codex: the plan tool). Write each step in plain words, so Josh can see "what it's doing, how it's coming along and how much is left". Tick steps as they finish, add new ones as they appear, and put progress news into the step itself (e.g. "Full test run on the combined result: passing so far").
+- Never clear or restart the checklist. Finished steps stay ticked, so the list stays on screen as a record when the work is done; new work adds steps below. While the thread waits on Josh, its last step reads "Waiting on you: <what for>".
+- A turn that stops only to wait on your own work (a builder, a review, a test run, another thread), or has nothing new for Josh, updates the checklist and writes no update sentences: no divider, no summary, no asks. If a closing line is unavoidable, it is the one word "Working." The last report still stands.
+
+**2. When the thread stops for Josh: one report.**
+- The thread stops for Josh when it needs his decision or authorization, when the work is finished, when it is blocked or has found a risk, or when it answers a message from him.
+- End that turn with the report. It opens with these two lines:
+
+  \`\`\`
+  *******INFORMATION FOR JOSH********
+  Update <n> · <time> · everything since your message at <time>.
+  \`\`\`
+
+- Then a recap in bullets, written in a layman's words so Josh truly understands it and remembers the details. Each bullet opens with its point in **bold**: a plain sentence that Josh can read on its own and skip the rest. After the bold comes one short sentence of detail at most, with no technical terms. No padding, at most seven bullets, in three parts, in this order:
+  - **What we're working on and why:** the goal, and why it matters to Josh.
+  - **What's done:** everything since his last message, not just this turn.
+  - **Where we are:** what is left, and what the asks below unblock.
+- The newest report stands alone, so never write "as above". Number reports 1, 2, 3 in the thread, and take times from the clock. A report that only answers a quick question from Josh may answer it in a bullet or two and skip the recap.
+
+**3. Then \`---\` and \`## Needs you\`.** Every ask lives here, and only here.
+
+**4. Ping his phone with every report.** Send one push notification (Claude: \`PushNotification\`) of under 200 characters that names the thread and what it needs, e.g. "Kit: 1 approval needed: push MRR's update?". Never ping for a checklist update. Where no push tool exists, skip it.
+
+**Always.** Use Josh's words: say what the thing does for him, and leave out commit numbers, branch, chip and seat names; a commit number appears only inside a line he must paste. Josh answers in the thread he is reading, and that thread carries his answer onward; send him to another thread only when the app refuses a relayed answer, then name the thread and give one line to paste. If the app adds a next-step box, its question is one ask's text copied word for word.`;
+// Section 3's bullets, the ask rule.
+const APPROVED_8 = `- List every open ask once, NEW asks first, each tagged **NEW** or **open since <time>**. Number them 1, 2, 3 in every report, starting again at 1 each time; Josh's reply uses the newest report's numbers. An open ask keeps its exact wording until Josh answers it.
+- One ask is a bold plain question, the exact reply to type, and one line of why with your recommendation. Letter its options a), b), c).
+- \`**AUTHORIZATION NEEDED:**\` opens an ask for a go-ahead only Josh can give (a push, money, credentials, anything irreversible). Say in plain words what a yes allows; he replies \`1 yes\`. Under it write three one-sentence lines, the only compliance check in the report: **Rule #1** (the harm or need), **KISS / Root cause** (why this is the smallest fix for the cause), **Zoom Out** (why it is worth the cost, and where it stops). A check that fails says so.
+- \`**ACTION NEEDED:**\` opens a step he must take himself. Put the command or paste line in its own code block.
+- With no asks, the section is one line: **Nothing needed from you.**`;
+// The ALLOWED substitutions (name and pronouns), applied in order to the approved text.
+const SUBS = [["Josh", O], ["JOSH", O], ["he glances", "they glance"], ["needs him, he reads", "needs them, they read"], ["never scrolls", "never scroll"], ["needs his decision", "needs their decision"], ["from him", "from them"],
+  ["since his last", "since their last"], ["he replies", "they reply"], ["he must take himself", "they must take themselves"], ["Ping his phone", "Ping their phone"], ["for him", "for them"], ["line he must paste", "line they must paste"],
+  ["he is reading", "they are reading"], ["carries his answer", "carries their answer"], ["send him", "send them"]];
+const generalise = (s) => SUBS.reduce((x, [a, b]) => x.split(a).join(b), s);
+// The kit's ADDITIONS, each a stated exact string that must be present in the template and is removed before the comparison.
+const ADD_10 = [" The house form writes the name in capitals; the sensor matches the name in any case.", ", written as rule 8 says"];
+const ADD_8 = [
+  // the lead and the kit sentences that sit inside the bullets
+  `Give case-specific reasons, never a claim that every proposal passes: say why this choice is ${O}'s, and name any actual host rejection or explicit budget boundary. Recommend decline or defer if the principles argue against the action. An exact packet link may supplement the ask, never replace it. `,
+  ` A defect or missing route in the installed workflow kit is such a step: name the gap, its evidence path and the project action it holds, if any. ${O} forwards it to the Workflow-Kit Architect for remediation.`,
+  // the closing paragraphs
+  ` These are the only two labels, and an ask never trails a paragraph of prose. This is no licence to re-issue tool prompts, retry a rejected transmission or widen an authorization.`,
+  ` A go-ahead that carries "mpd" approves, for that exact head only, the push, \`gh pr create\`, \`gh pr merge --merge\` and the repo's own deploy step where it has one (\`core/BINDINGS.md\` § Deploy step). It is void if the head moves. A go-ahead without "mpd" covers the push only. Each command runs as one plain call. A command the classifier denies goes to ${O} as an \`**ACTION NEEDED:**\` with the exact command; never route around a denial. An authorization ask names its deploy step in plain words, or says "nothing deploys".`,
+];
+const ws = (s) => s.replace(/\s+/g, " ").trim();
+const without = (text, adds, label) => adds.reduce((x, a) => { assert.ok(x.includes(ws(a)), `${label}: the kit addition is present: ${a.slice(0, 50)}`); return ws(x.replace(ws(a), "")); }, text);
+const templateRule = (n) => { const raw = read(TMPL); return ws(n === 8 ? raw.slice(raw.indexOf("8. **Questions and recommendations never blend in"), raw.indexOf("9. **A wall of text")) : raw.slice(raw.indexOf("10. **How "), raw.indexOf("**{{OWNER_NAME}}'s shorthand"))); };
+
+test("rule 10 EQUALS the approved rule 10 after the allowed substitutions and the stated kit additions (a whole-rule comparison)", () => {
+  assert.equal(without(templateRule(10), ADD_10, "rule 10"), ws(generalise(APPROVED_10)));
   assert.equal((read(TMPL).match(/^10\. /gm) || []).length, 1);
   assert.doesNotMatch(read(TMPL), /^11\. /m);
   assert.match(read(TMPL), /^ {5}\*{7}INFORMATION FOR \{\{OWNER_NAME\}\}\*{8}\n {5}Update <n> · <time> · everything since your message at <time>\.$/m, "the two opening lines are literal lines in a fence");
-  assert.ok(r10.includes("The house form writes the name in capitals; the sensor matches the name in any case."));
 });
 
-test("rule 8 carries every sentence of the approved ask rule, in order, and the kit sentences that do not contradict it", () => {
-  const r8 = rule(8);
-  let at = 0;
-  for (const s of RULE8) { const i = r8.indexOf(s, at); assert.ok(i >= 0, `present, in order: ${s}`); at = i + s.length; }
-  for (const s of [
-    "every ask lives in `## Needs you` (rule 10), and only there.",
-    `An ask is for a matter that is genuinely ${O}'s to decide; routine delegated actions proceed without asking.`,
-    "Recommend decline or defer if the principles argue against the action. An exact packet link may supplement the ask, never replace it.",
-    `A defect or missing route in the installed workflow kit is such a step: name the gap, its evidence path and the project action it holds, if any. ${O} forwards it to the Workflow-Kit Architect for remediation.`,
-    "These are the only two labels, and an ask never trails a paragraph of prose.",
-    "This is no licence to re-issue tool prompts, retry a rejected transmission or widen an authorization.",
-  ]) assert.ok(r8.includes(s), s);
+test("rule 8's ask bullets EQUAL the approved section 3 bullets after the allowed substitutions and the stated kit additions; its lead is the kit's", () => {
+  const r8 = templateRule(8);
+  const lead = ws(`8. **Questions and recommendations never blend in: every ask lives in \`## Needs you\` (rule 10), and only there.** An ask is for a matter that is genuinely ${O}'s to decide; routine delegated actions proceed without asking. Write each ask like this:`);
+  assert.ok(r8.startsWith(lead), "the kit's lead");
+  assert.equal(without(r8.slice(lead.length), ADD_8, "rule 8").trim(), ws(generalise(APPROVED_8)));
 });
 
 test("the retired text is gone: permanent numbers, one wording, the one-line no-change report, Still working, the Compliance check section", () => {
@@ -141,14 +141,17 @@ test("init leaves {{DEPLOY_STEP}} as a visible placeholder and names it in the p
   } finally { rmSync(dir, { recursive: true, force: true }); rmSync(prompts, { recursive: true, force: true }); }
 });
 
-test("the portable skills point at rules 8 and 10 and restate neither; /orchestrate keeps its checklist duty, within its budget", () => {
+test("the portable skills point at rules 8 and 10 and restate neither; /orchestrate scopes its pause sentence, within its budget; BULLET.md leads with the report's first bullet", () => {
   const s = flat("skills/orchestrate/SKILL.md");
   assert.match(s, /governed solely by `core\/OWNER_COMMS\.md` rules 8 and 10, not mirrored here/);
-  assert.match(s, /an Owner pause updates the checklist and writes no report, then quiet \(rule 10\)\. An Owner ask goes in the report's `## Needs you` \(rules 8, 10\)/);
+  assert.match(s, /once reported, an Owner pause is quiet; a new blocker or risk is a report\. An Owner ask goes in the report's `## Needs you` \(rules 8, 10\)/);
+  assert.doesNotMatch(s, /an Owner pause gets one notice, then quiet|writes no report, then quiet/);
   assert.match(s, /Never let two chips write one repo\./, "unrelated doctrine is not cut to make room");
   assert.match(s, /a rung you did not name is a rung you did not run\./, "unrelated doctrine is not cut to make room");
+  assert.match(flat("skills/humanize/BULLET.md"), /1\. the one-sentence answer: the report's first bullet \(rule 10\), else the first line \(rule 1\);/);
+  assert.doesNotMatch(flat("skills/humanize/BULLET.md"), /first line of the message/);
   for (const f of ["skills/orchestrate/SKILL.md", "skills/orchestrate/CHIP_BRIEF.md", "skills/orchestrate/PROTOCOLS.md", "skills/closeout/ARCHIVE.md", "skills/architect-build/ROUTING.md", "skills/humanize/SKILL.md", "skills/humanize/BULLET.md", "skills/grilling/SKILL.md"]) {
-    assert.doesNotMatch(read(f), /Numbers are permanent|numbers permanent|No change since my last message|Still working|Compliance check|four-part|four parts|What happened\*\*|DECISION NEEDED/, `${f} teaches no retired form`);
+    assert.doesNotMatch(read(f), /Numbers are permanent|numbers permanent|No change since my last message|Still working|Compliance check|four-part|four parts|What happened\*\*|DECISION NEEDED|ask without a report|Update line/, `${f} teaches no retired form`);
   }
   for (const [file, budget] of [["skills/orchestrate/SKILL.md", 1400], ["skills/orchestrate/CHIP_BRIEF.md", 1000], ["skills/orchestrate/PROTOCOLS.md", 2400], ["skills/humanize/SKILL.md", 450], ["skills/humanize/BULLET.md", 425], ["skills/closeout/ARCHIVE.md", 650], ["skills/architect-build/ROUTING.md", 900]]) {
     assert.match(read(file), new RegExp(`Word budget:? ?${budget}\\b`), `${file} still declares ${budget}`);
@@ -156,22 +159,21 @@ test("the portable skills point at rules 8 and 10 and restate neither; /orchestr
   }
 });
 
-test("the hooks keep the contract: stopNudge exported, the stale test requires it, (c) is gone, the off switches and the fail-open posture hold", async () => {
+test("the hooks keep the small contract: presence only, no report-shape code, no sibling coupling, the registrations unchanged", async () => {
   const g = read("hooks/guard-owner-comms.mjs"), s = read("hooks/sensor-stop-notice.mjs");
-  assert.match(g, /export function stopNudge\(/);
-  assert.match(g, /export function hasOwnerDivider\(/);
-  assert.match(g, /export function lastDividerIndex\(/);
-  assert.doesNotMatch(g, /export function dividerReason\(/);
-  assert.match(g, /WORKFLOW_KIT_OWNER_DIVIDER !== "false"/);
-  assert.match(g, /WORKFLOW_KIT_COMMS_GUARD === "false"/);
-  assert.match(g, /input\.stop_hook_active === false/);
-  assert.match(s, /typeof g\.stopNudge !== "function" \|\| typeof g\.ownerContract !== "function"/);
-  assert.match(s, /WORKFLOW_KIT_OWNER_DIVIDER === "false"/);
-  assert.match(s, /ev\.stop_hook_active !== false\) return ALLOW\(\)/);
-  assert.doesNotMatch(s, /C_REASON|earlierAsk|endsWithLabel|agnosticLastDivider|hasDividerLine/, "(c) and its helpers are removed, not dormant");
-  assert.doesNotMatch(s, /import\s+[^;]*guard-owner-comms/, "the sensor still loads its sibling dynamically, never statically");
   const mod = await import("../hooks/guard-owner-comms.mjs");
-  for (const r of [mod.askWithoutReportReason("Josh"), mod.incompleteReportReason("Josh", ["x"])]) assert.doesNotMatch(r, /numbers permanent|No change since my last message|Still working|## Compliance check|last thing in the message/i);
+  for (const name of ["hasOwnerDivider", "lastDividerIndex", "stripFences", "ownerContract"]) assert.equal(typeof mod[name], "function", `guard still exports ${name}`);
+  for (const name of ["stopNudge", "dividerReason", "askWithoutReportReason", "incompleteReportReason", "hasLabel", "hasNeedsYouAsk"]) assert.equal(mod[name], undefined, `guard no longer exports ${name}`);
+  assert.doesNotMatch(g, /stopNudge|reportShape|fencedLines|UPDATE_LINE|NEEDS_HEADING|LABEL_LINE|ASK_OPEN|ASK_TAG|dividerOwed|WORKFLOW_KIT_OWNER_DIVIDER/, "the guard carries no report-shape code");
+  assert.match(g, /WORKFLOW_KIT_COMMS_GUARD === "false"/);
+  assert.match(g, /if \(input\?\.stop_hook_active\) return ALLOW\(\)/);
+  assert.match(g, /hasOwnerDivider\(finalAnswer, contract\.ownerName\)\) return ALLOW\(\)/, "both rule-1 checks are skipped for a message with the divider");
+  assert.match(g, /typeof input\.last_assistant_message === "string" \? input\.last_assistant_message\.trim\(\) : null/, "the payload's final message is the final");
+  assert.doesNotMatch(s, /C_REASON|earlierAsk|endsWithLabel|hasLabel|hasNeedsYouAsk|stopNudge|loadOwner|nudgeOwed|dividerOwed|guard-owner-comms|payload-targets|session_meta|ownerContract|WORKFLOW_KIT_OWNER_DIVIDER/, "(c), (d) and every sibling coupling are removed, not dormant");
+  assert.match(s, /export const REPORT_MARK = /);
+  assert.match(s, /WORKFLOW_KIT_STOP_NOTICE_SENSOR === "false"/);
+  assert.match(s, /ev\.stop_hook_active !== false\) return ALLOW\(\)/);
+  assert.match(s, /unanswered\.length && !REPORT_MARK\.test\(finalText\)/);
   // The registrations did not change since v2.49.0 (history, not the working tree: a later release may edit them on purpose).
   // R6: a missing base object FAILS this test (a shallow clone must not turn the pin into a pass).
   try { execFileSync("git", ["-C", KIT, "cat-file", "-e", `${BASE}^{commit}`], { stdio: "ignore" }); } catch { assert.fail(`base commit ${BASE} is not in this checkout: fetch full history; this pin compares against it`); }
@@ -185,30 +187,25 @@ test("the hooks keep the contract: stopNudge exported, the stale test requires i
   assert.deepEqual(now, atBase, "the Codex Stop registration source in bin/init.mjs is byte-identical to v2.49.0");
 });
 
-test("round 2 text: rule 1 says the report's first bullet, the dormancy claims are scoped, and the plain-prose limit is stated", () => {
+test("text: rule 1 says the report's first bullet; the template header, PORTABILITY and the guard header say the hooks check presence only, truthfully", () => {
   const t = flat(TMPL);
   assert.match(t, /that is the length of the answer in the report's first bullet \(rule 10\)\./);
   assert.match(t, /\*\*The answer still leads, in the report's first bullet; rule 10 lays out the message\.\*\*/);
-  for (const f of [TMPL, "hooks/guard-owner-comms.mjs", "skills/humanize/BULLET.md", "README.md", "PORTABILITY.md"]) assert.doesNotMatch(flat(f).replace(/## What's new in v2\.49\.0[\s\S]*/, ""), /first recap bullet/, `${f}: the quick-answer report may skip the recap, so rule 1 says first bullet`);
-  const n = note();
-  assert.match(n, /In Claude the whole guard is dormant until `core\/OWNER_COMMS\.md` names the Owner; in Codex only check \(d\) is \(it needs the contract\), while \(a\) and \(b\) still run without one\./);
-  assert.doesNotMatch(n, /Both stay dormant until/);
+  for (const f of [TMPL, "hooks/guard-owner-comms.mjs", "skills/humanize/BULLET.md"]) assert.doesNotMatch(flat(f), /first recap bullet/, `${f}: the quick-answer report may skip the recap, so rule 1 says first bullet`);
+  const head = flat(TMPL).slice(0, flat(TMPL).indexOf("## How to talk to")).replace(/ > /g, " ");
+  assert.match(head, /Two optional Stop hooks check PRESENCE ONLY and never shape a report\. In Claude, `\.claude\/hooks\/guard-owner-comms\.mjs` checks only rule 1's narration and size, and skips a message that carries the divider\. In Codex, `\.codex\/hooks\/sensor-stop-notice\.mjs` checks only that a thread that received a delegation told its Architect \(a\), and that an ask made through the async question tool also reached a report: its final holds the divider line or a `## Needs you` heading \(b\)\. Both \*\*fail OPEN\*\*/);
+  assert.match(head, /\*\*Rules 1 and 10 bind on the agent, not the hook:\*\* no hook checks a report's `Update` line, its `## Needs you`, its asks, rule 8 or rule 9, and a stop that asks something with no report is caught nowhere except by Codex's async-ask check \(b\)\./);
+  assert.doesNotMatch(head, /nudges once when|lets a stop that only waits pass/);
   const p = flat("PORTABILITY.md");
-  assert.match(p, /3\. \*\*It is dormant until armed, and it samples three things\.\*\*/);
-  assert.doesNotMatch(p, /only ever samples two failure modes|an ask must be bolded, bulleted and labeled/);
-  assert.match(p, /an ask is a bold plain question under `## Needs you` and only `\*\*AUTHORIZATION NEEDED:\*\*` and `\*\*ACTION NEEDED:\*\*` carry labels/);
-  assert.match(p, /only \(d\) needs the Owner contract: without one it is dormant while \(a\) and \(b\) still run/);
-  for (const [name, text] of [["README note", n], ["PORTABILITY", p]]) {
-    assert.match(text, /A question asked in plain prose, with no label and no `## Needs you` section, passes unseen in both lanes|a question asked in plain prose, with no label and no `## Needs you` section, passes unseen in both lanes/i, `${name}: the plain-prose limit`);
-    assert.match(text, /A label or an opener quoted inside a code fence/i, `${name}: fenced quotes`);
-    assert.match(text, /(?:NEW|`\*\*NEW\*\*`)[^.]*tag/, `${name}: the tag`);
-    assert.match(text, /wraps over several source lines/, `${name}: wrapped bold`);
-  }
-  assert.match(read("hooks/guard-owner-comms.mjs").replace(/\n\/\/\s*/g, " "), /a question asked in plain prose, with no label and no `## Needs you`, is not seen and passes in both lanes/);
-  assert.match(n, /its fence stripping is now linear/);
+  assert.match(p, /3\. \*\*It is dormant until armed, and it samples two failure modes\.\*\*/);
+  assert.doesNotMatch(p, /an ask must be bolded, bulleted and labeled|samples three things|stopNudge|ASK WITHOUT A REPORT|REPORT INCOMPLETE/);
+  assert.match(p, /\*\*Rule 10 \(v2\.50\.0\): the hooks check presence only and never shape a report\.\*\*/);
+  assert.match(p, /\*\*Known limits:\*\* a stop that asks something with no report is caught nowhere except by \(b\); no report shape is checked in either lane; a plain-prose question with no label and no `## Needs you` passes unseen/);
+  assert.match(read("hooks/guard-owner-comms.mjs").replace(/\n\/\/\s*/g, " "), /never checks the SHAPE of a report \(its Update line, its `## Needs you`, its asks\); rules 8 and 10 bind on the agent by their text\. KNOWN LIMIT: a stop that asks something without a report is not caught here\./);
+  assert.match(read("hooks/sensor-stop-notice.mjs").replace(/\n\/\/\s*/g, " "), /NOT CHECKED, by design: a final that asks something with no report, and any report's shape/);
 });
 
-test("the release note says what changed, the mixed-version behaviour, the limits and the adopter steps", () => {
+test("the release note says what changed, that the hooks check presence only, the mixed-version table, the limits and the adopter steps", () => {
   const n = note();
   assert.ok(n.length > 5000, "the v2.50.0 note sits above v2.49.0's");
   for (const re of [
@@ -218,29 +215,30 @@ test("the release note says what changed, the mixed-version behaviour, the limit
     /\*\*What it replaces\.\*\*.*"Numbers are permanent".*"No change since my last message".*"Still working"/,
     /\*\*MPD \(rule 8, one paragraph; a `## Deploy step` section in the BINDINGS template\)\.\*\*.*"mpd".*for that exact head only/,
     /`init` leaves `\{\{DEPLOY_STEP\}\}` in `core\/BINDINGS\.md` as a visible placeholder/,
-    /`guard-owner-comms\.mjs` exports `stopNudge\(text, ownerName\)`; both lanes call it\. A stop that only waits .* \*\*passes\*\*/,
-    /\*\*an ask with no report\*\*.*\*\*an incomplete report\*\*/,
-    /`dividerReason` is gone/,
-    /\*\*Trigger \(c\), "an earlier labeled ask stays last", is removed, not made dormant:\*\*/,
-    /when a label clears \(b\) but the final has no divider, \(d\) still blocks it/,
-    /A sibling `guard-owner-comms\.mjs` without `stopNudge` \(v2\.49\.0 or older\) is STALE: \(d\) is skipped with a stderr warning/,
-    /\*\*Mixed versions, executed\.\*\*/,
-    /BLOCKED with "OWNER DIVIDER MISSING"/,
-    /get one "REPORT INCOMPLETE" nudge/,
-    /also warns "stale" \(the guard no longer exports `dividerReason`\) and still runs its old \(c\)/,
-    /swap the Owner's global rule files LAST: an old hook nudges a waiting stop/,
-    /\*\*Known limits\.\*\*.*`\*\*Update 3 · \.\.\.\*\*`.*is no Update line/,
-    /or the next one when the first is the \*\*NEW\*\* \/ \*\*open since <time>\*\* tag/,
+    /\*\*The hooks check PRESENCE ONLY and never shape a report; the rule binds by its text\.\*\* Rules 1, 8 and 10 bind on the agent\./,
+    /A stop is never nudged for shape: not for a missing `Update` line, not for a missing `## Needs you`, not for an ask with no report, not for a waiting stop with no divider\./,
+    /Check 3 of v2\.46\.0-v2\.49\.0, "every final carries the divider", is deleted along with `dividerReason`\./,
+    /both are SKIPPED for a message that carries the Owner's divider \(`hasOwnerDivider`, unchanged\)/,
+    /the Stop payload's own `last_assistant_message`, when it is a string \(even an empty one\), is the final message for them/,
+    /Its fence stripping is now linear/,
+    /it blocks once only when the final holds NEITHER a divider line .* NOR a `## Needs you` heading, anywhere in the text, fenced or not/,
+    /Trigger \(c\) .* and check \(d\) .* are removed, not dormant: the sensor no longer reads `guard-owner-comms\.mjs`, the Owner contract or the rollout's `session_meta`\./,
+    /`WORKFLOW_KIT_OWNER_DIVIDER` switched only the removed divider check and is now ignored\./,
+    /\*\*Mixed versions, executed\.\*\* A v2\.49\.0 hook still forces a divider on every stop/,
+    /So the hooks go in first and the Owner's global rule files are swapped LAST; there is no longer any pairing constraint/,
+    /\| "Working\." \| block, "OWNER DIVIDER MISSING" \| pass \| block \| pass \|/,
+    /\*\*Known limits\.\*\* A stop that asks something but carries no report is not caught in either lane, except by Codex's async-ask trigger \(b\); no report shape is checked in either lane/,
     /\*\*Not changed\.\*\* No `templates\/settings\.json` or `\.codex\/hooks\.json` entry/,
     /\*\*hooks first, the Owner's global rule files last\*\*/,
     /Byte-copy `hooks\/guard-owner-comms\.mjs` and `hooks\/sensor-stop-notice\.mjs` into BOTH `\.claude\/hooks\/` and `\.codex\/hooks\/` \(byte-identical; show a blob proof/,
+    /The two files no longer depend on each other\./,
     /never `init --force` over local files/,
     /Record the repo's deploy step once in `core\/BINDINGS\.md`/,
     /kit = fast-forward the primary clone, then `npm run sync:orchestrate-user`; PA = the My Desk PM fast-forwards the primary and copies `\.codex\/hooks` after the SL check; macro-tracker = fast-forward the primary, no server restart; health-hub = fast-forward the clone under D-377 \(no restart, nothing under `src\/`\); restock-watch = fast-forward under D-382 \(no launchd load\); LPB and nexusbot = nothing deploys; MRR = measured in its leg/,
     /\*\*Last, the Owner side:\*\* swap the Owner's global rule files/,
     /`npm run sync:orchestrate-user` is the kit's own script, so run it in a workflow-kit checkout, not in an adopter/,
   ]) assert.match(n, re);
-  assert.doesNotMatch(n, /Numbers are permanent\.\*\*|One wording\.\*\*/, "the note names the retired text only as retired");
+  assert.doesNotMatch(n, /REPORT INCOMPLETE|ASK WITHOUT A REPORT|stopNudge|duplicated into the guard|parity test|wraps over several source lines|quoted inside a code fence is no ask/i, "the note describes none of the removed report-shape behaviour as current");
 });
 
 test("history is untouched: the v2.49.0 and v2.48.1 notes are still in the README", () => {

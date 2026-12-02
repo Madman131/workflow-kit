@@ -33,14 +33,8 @@
 //     prompts, open-page markers, skill bodies) or "# AGENTS.md instructions"; a question reply counts as one.
 //   A final message: response_item, role "assistant", payload.phase "final_answer".
 //
-// SESSION SHAPE (v2.46.0, for check (d)). The FIRST line of every rollout is {"type":"session_meta","payload":{…,"originator":…,
-//   "source":…,"thread_source":…}}. Measured over 129 rollouts under ~/.codex/sessions (2026-11-21, the probe receipt for (d)):
-//     headless seat (scripts/codex-gate.sh, `codex exec -C <repo> -o OUT`):  originator "codex_exec",   source "exec",   thread_source "user"
-//     Claude's codex plugin (its last message returns to a Claude session):  originator "Claude Code",  source "vscode", no thread_source
-//     Codex Desktop:                                                           originator "Codex Desktop" or "codex_work_desktop", source "vscode", thread_source "user"
-//   A Codex subagent's session_meta is UNOBSERVED; an unobserved thread_source fails toward silence (see (d)).
-//
-// THE CHECKS: (a), (b) and (d) run; (c), the "earlier ask stays last" check, is RETIRED in v2.50.0 (see below). One block, reasons combined:
+// THE CHECKS: (a) and (b). (c), the "earlier ask stays last" check of v2.41.0-v2.49.0, and (d), the v2.46.0-v2.49.0 divider check, are REMOVED in
+// v2.50.0 (not dormant): this sensor never shapes a report and never nudges a stop for its shape. One block, reasons combined:
 //   (a) a delegation ARRIVED IN THIS TURN (an earlier turn's, or an Owner-initiated turn with none, never counts), it is
 //       not a notice, and this turn sent nothing to its thread. A notice owes no reply: an <input> that, trimmed, opens
 //       with `STOP:` or `STATUS:` (ping-pong breaker, D-108/D-109); `CONSULT:`, `RULING NEEDED:` and directives still owe
@@ -49,26 +43,14 @@
 //       reply from a thread the PM itself messaged also names that thread.
 //   (b) this turn has a request_user_input_async call with no recorded ANSWER (the observed output is only the
 //       acknowledgement; ANY Owner message after the call answers it, a question reply included) and the final message
-//       carries a rule-8 label NOWHERE outside a code fence (a quoted label is an example, not an ask; since v2.50.0 a label may follow a NEW / open since tag). Since v2.49.0 (D-379) a bold question (bold text holding a `?`) under a `## Needs you`
-//       section also clears it (`hasNeedsYouAsk`), because rule 8 gives a plain ask no label; a section with no such line (only
-//       "Nothing needed", "None", a status line), a question only inside a code fence, or no section and no label, still blocks.
-//       Unchanged by v2.50.0 except its text. When a label clears (b) but the final has no divider, (d) still blocks: an ask is
-//       never accepted outside a report.
-//   (c) RETIRED (v2.50.0). It blocked a "Working."-style final after an earlier labeled ask with no Owner message since. Under
-//       rule 10 of v2.50.0 that is exactly the waiting stop that must pass (the checklist ends in "Waiting on you: <what for>"
-//       and the last report still stands), so the check would now nudge the behaviour the rule asks for. Its logic, reason text
-//       and the filter in `main` are gone, not dormant.
-//   (d) (v2.50.0, rule 10) the final message of an OWNER-FACING session is an ask without a report, or a report without its `Update`
-//       line or `## Needs you`. The predicate is `stopNudge(text, ownerName)` from the sibling guard-owner-comms.mjs (which also says what
-//       passes: a stop that only waits, a complete report). It runs only when: its own off switch is unset; the transcript's first
-//       session_meta was found (the 64 MB tail read can drop it: silence); `source` is "vscode" or "cli" (never exec, mcp or unknown);
-//       `originator` is neither "codex_exec" (a headless seat: `-o` keeps the LAST message, so a block would replace the verdict) nor
-//       "Claude Code" (the plugin's last message returns to a Claude session, never to the Owner); `thread_source` is absent or "user"
-//       (a spawned thread is unobserved and fails toward silence). The sibling is loaded dynamically: a missing sibling skips (d) only,
-//       and a sibling without `stopNudge` (a v2.49.0 or older copy) is STALE: (d) is skipped with a stderr warning. No Owner contract
-//       in the project root (dormant) also skips it. Before v2.50.0 (d) was the v2.46.0 divider check.
+//       holds NEITHER a divider line (`*******INFORMATION FOR <anything>********`, or the earlier two-line form; name-agnostic, so no Owner
+//       contract is read) NOR a `## Needs you` heading, ANYWHERE in the text, fenced or not (v2.50.0). PRESENCE ONLY: no fence tracking, no
+//       bold parsing, no label test, no check that a report's parts are right. It exists because an ask made only through the async tool never
+//       reached the Owner's report (the measured failure behind this sensor); the rule is that the ask goes in the report.
+//   (c) REMOVED (v2.50.0): under rule 10 a "Working."-style final after an earlier labeled ask is the waiting stop the rule asks for.
+//   NOT CHECKED, by design: a final that asks something with no report, and any report's shape. Rules 8 and 10 bind on the agent by their text.
 //
-// OFF SWITCHES: WORKFLOW_KIT_STOP_NOTICE_SENSOR="false" (all of this file) and WORKFLOW_KIT_OWNER_DIVIDER="false" (check (d) only); explicit string compares.
+// OFF SWITCH: WORKFLOW_KIT_STOP_NOTICE_SENSOR="false" (all of this file); an explicit string compare.
 
 import { closeSync, lstatSync, openSync, readFileSync, readSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -77,64 +59,10 @@ import { fileURLToPath } from "node:url";
 const ALLOW = () => process.exit(0);
 const MAX_BYTES = 64 * 1024 * 1024;   // a real day-long PM rollout is ~15 MB; a larger one is read from its tail, and a missing turn start fails open
 
-// DUPLICATED in guard-owner-comms.mjs (`hasLabel`, `hasNeedsYouAsk` and their patterns), because this file must not import that one statically;
-// tests/owner-divider.test.mjs runs both copies on a corpus and fails if they disagree. The guard adds one pattern of its own (the two current labels).
-// A rule-8 label opens a (possibly bulleted or numbered) line, and may follow a **NEW** / **open since <time>** tag span (rule 8 tags every ask).
-// The two labels of v2.49.0 and the older ones. Fenced lines never count (a quoted `**ACTION NEEDED:**` in a code block is an example, not an ask).
-const LABEL_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*(?:NEW|open since[^*\n]*)\*\*[ \t]*)?\*\*[ \t]*(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|DECISION NEEDED|KIT GAP-ACTION NEEDED|ACTION NEEDED|QUESTION)\b/;
-const FENCE = /^(?:`{3,}|~{3,})/;
-function labelIn(text, re) {
-  if (typeof text !== "string") return false;
-  let inFence = false;
-  for (const raw of text.split("\n")) {
-    if (FENCE.test(raw.trim())) { inFence = !inFence; continue; }
-    if (!inFence && re.test(raw)) return true;
-  }
-  return false;
-}
-export const hasLabel = (text) => labelIn(text, LABEL_LINE);
-// Does the text carry a `## Needs you` section with at least one ASK (a bold question, or an AUTHORIZATION NEEDED / ACTION NEEDED label)?
-// Fenced code is ignored. The section runs from the LAST heading to the next `---` line, the next heading of any level, or the end. An ask is read
-// over its PARAGRAPH (its line plus up to seven following lines, stopping at a blank line, a fence, a heading or `---`, the next list marker or the next
-// line that opens with bold), so a bold question that wraps across source lines is one. A leading NEW / open since tag span is skipped. Linear: the
-// paragraph is bounded and its lines are consumed.
-const NEEDS_HEADING = /^##[ \t]+Needs[ \t]+you[ \t]*$/i;
-const SECTION_END = /^(?:-{3,}|#{1,6}[ \t].*)$/;
-const ASK_OPEN = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\*\*[ \t]*[^*\s]/;
-const ASK_TAG = /^(?:NEW|open since\b[^*]*)$/i;
-const ASK_LABEL = /^(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|ACTION NEEDED)\b/;
-const LIST_MARKER = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/;
-export function hasNeedsYouAsk(text) {
-  if (typeof text !== "string") return false;
-  const lines = text.split(/\r?\n/);
-  let inFence = false, inSection = false, found = false;
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i], t = raw.trim();
-    if (FENCE.test(t)) { inFence = !inFence; continue; }
-    if (inFence) continue;
-    if (NEEDS_HEADING.test(t)) { inSection = true; found = false; continue; }
-    if (!inSection) continue;
-    if (SECTION_END.test(t)) { inSection = false; continue; }
-    if (found || !ASK_OPEN.test(raw)) continue;
-    let para = raw;
-    for (let n = 1; n < 8 && i + 1 < lines.length; n++) {
-      const next = lines[i + 1], nt = next.trim();
-      if (!nt || FENCE.test(nt) || SECTION_END.test(nt) || LIST_MARKER.test(next) || ASK_OPEN.test(next)) break;
-      para += " " + nt; i++;
-    }
-    let from = 0;
-    for (let k = 0; k < 2 && !found; k++) {
-      const open = para.indexOf("**", from) + 2, close = open >= 2 ? para.indexOf("**", open) : -1;
-      if (open < 2 || close <= open) break;
-      const span = para.slice(open, close).trim();
-      from = close + 2;
-      if (ASK_TAG.test(span)) continue;
-      if (span.includes("?") || ASK_LABEL.test(span)) found = true;
-      break;
-    }
-  }
-  return found;
-}
+// Trigger (b)'s ONE pattern (v2.50.0), name-agnostic and linear (every whitespace run is tied to a required token, no lazy tail, the name part cannot
+// contain a star). Either a divider LINE (stars, `INFORMATION FOR <name>`, stars) or the earlier two-line form (a line of 3 or more stars, optional
+// blank lines, then a line `INFORMATION FOR <name>`), or a `## Needs you` heading line (any case, any indentation). Fences are NOT looked at.
+export const REPORT_MARK = /^[ \t]*\*+[ \t]*INFORMATION[ \t]+FOR[ \t]+\S[^\n*]*\*+[ \t]*$|^[ \t]*\*{3,}[ \t]*\n(?:[ \t]*\n)*[ \t]*(?:#{1,6}[ \t]+)?[*_]{0,3}[ \t]*INFORMATION[ \t]+FOR[ \t]+\S|^[ \t]*##[ \t]+Needs[ \t]+you[ \t]*$/im;
 
 function readCapped(file) {
   const size = lstatSync(file).size;
@@ -158,21 +86,17 @@ const isOwnerMessage = (text) => {
 
 // EXPORTED for the test. Reads the transcript text into the few facts the triggers need, in file order.
 export function scan(text) {
-  const out = { turnStart: -1, turnId: null, meta: null, delegations: [], sends: [], asks: [], owners: [] };
+  const out = { turnStart: -1, turnId: null, delegations: [], sends: [], asks: [], owners: [] };
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line) continue;
     // Cheap pre-filters keep a 15 MB rollout fast: token and reasoning lines are never parsed.
     if (!(line.includes('"task_started"') || line.includes('"function_call_output"') || line.includes('"McpToolCall"') ||
-          line.includes('"request_user_input_async"') || line.includes('"role":"user"') || line.includes('"session_meta"'))) continue;
+          line.includes('"request_user_input_async"') || line.includes('"role":"user"'))) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }
     const p = o && o.payload;
     if (!p || typeof p !== "object") continue;
-    if (o.type === "session_meta") {   // the FIRST one is the session's own; a later mention never replaces it
-      if (!out.meta) out.meta = { originator: p.originator, source: p.source, thread_source: p.thread_source };
-      continue;
-    }
     if (o.type === "event_msg") {
       if (p.type === "task_started") { out.turnStart = i; out.turnId = typeof p.turn_id === "string" ? p.turn_id : null; }
       else if (p.type === "item_completed" && p.item && p.item.type === "McpToolCall" && p.item.server === "codex_app" &&
@@ -204,59 +128,21 @@ export function evaluate(sc, finalText) {
     reasons.push(`this turn received a message from thread ${last.tid} and sent it none`);
   }
   const unanswered = sc.asks.filter((a) => a.i > ts && !sc.owners.some((o) => o > a.i));
-  if (unanswered.length && !hasLabel(finalText) && !hasNeedsYouAsk(finalText)) {
-    reasons.push("this turn asked the Owner through request_user_input_async (an acknowledgement is not an answer) and your final message has neither a bold question (its bold text holds a question mark) under `## Needs you` nor a line opening with a rule-8 label (**AUTHORIZATION NEEDED:** or **ACTION NEEDED:**, or an older one)");
+  if (unanswered.length && !REPORT_MARK.test(finalText)) {
+    reasons.push("this turn asked the Owner through request_user_input_async (an acknowledgement is not an answer) and your final message has neither the Owner divider line nor a `## Needs you` heading, so the ask is in no report");
   }
   return { reasons, thread: last ? last.tid : null };
 }
 
-export function blockReason({ reasons, thread }, extra = []) {
+export function blockReason({ reasons, thread }) {
   const to = thread ? `thread ${thread}` : "your delegating Architect thread";
   return [
     "STOP NOTICE OWED (workflow-kit sensor; it fires once). Before you end this turn:",
     ...reasons.map((r) => `- ${r}.`),
     `- Send ${to} one message: \`STOP: <reason>; next action: <action>; actor: <who must act>\`, unless the work is fully closed and you say so.`,
-    "- Put any Owner ask in your FINAL message, inside the rule-10 report under `## Needs you`, never only in an async question tool. The async-ask reason above clears with a bold question under `## Needs you` (its bold text holds a \"?\"; \"Nothing needed from you\" does not count) or a line opening with a rule-8 label; but write it inside the report (the divider, the `Update <n> · <time>` line, `## Needs you`): an ask in a message with no divider is nudged by the report check.",
-    ...extra,
+    "- An Owner ask belongs in your report (core/OWNER_COMMS.md rules 8 and 10): the divider and the `Update <n> · <time> · everything since your message at <time>.` line, a short recap, then `---` and `## Needs you` with the ask as a bold plain question, never only in an async question tool. A Stop hook cannot retract the message already shown, so send ONE follow-up that stands on its own.",
     "Then end the turn.",
   ].join("\n");
-}
-
-// The sibling modules, loaded ONCE per Stop. Dynamic, so a missing file skips only what needs it ((d)).
-// `stale` is a sibling that loaded but lacks a function this file calls (a v2.49.0 guard-owner-comms.mjs has no `stopNudge`).
-async function loadOwner(ev) {
-  const out = { g: null, contract: null, stale: false };
-  try {
-    const g = await import(new URL("./guard-owner-comms.mjs", import.meta.url).href);
-    const t = await import(new URL("./payload-targets.mjs", import.meta.url).href);
-    if (typeof g.stopNudge !== "function" || typeof g.ownerContract !== "function") { out.stale = true; return out; }
-    // The Owner contract lives at the PROJECT root: `--project-dir` (the registration passes it) → CLAUDE_PROJECT_DIR → ev.cwd → process.cwd(),
-    // never the session cwd alone, which is a subdirectory in a monorepo.
-    out.contract = g.ownerContract(t.resolveProjectRoot(ev));
-    out.g = g;
-  } catch { /* a missing or broken sibling: skip */ }
-  return out;
-}
-// Check (d). Returns the report-nudge text, or null (owed nothing / cannot tell). Never throws: every doubt is silence.
-function nudgeOwed(ev, sc, o) {
-  if (process.env.WORKFLOW_KIT_OWNER_DIVIDER === "false") return null;
-  const m = sc.meta;
-  if (!m) return null;                                   // no session_meta (a tail read dropped it, or an odd rollout): cannot tell
-  // A DECLARED NARROWING toward silence: only `vscode` (observed in Codex Desktop) and `cli` (the TUI, Owner-facing by construction) are checked.
-  // `exec` is a headless seat (`-o` keeps the LAST message, so a block would replace the verdict); `mcp` and any other or missing source are
-  // unobserved, and their returned message could be replaced the same way.
-  if (m.source !== "vscode" && m.source !== "cli") return null;
-  if (m.originator === "codex_exec") return null;        // the headless seat, spelled by originator
-  if (m.originator === "Claude Code") return null;       // Claude's codex plugin: the last message returns to a Claude session, never to the Owner
-  if (m.thread_source !== undefined && m.thread_source !== "user") return null;   // a spawned thread: unobserved, fails toward silence
-  if (o.stale) {
-    try { process.stderr.on("error", () => {}); process.stderr.write("sensor-stop-notice WARN: the sibling guard-owner-comms.mjs is stale (no stopNudge/ownerContract); the Owner report check is SKIPPED. Byte-copy the v2.50.0 hooks.\n"); } catch { /* best effort */ }
-    return null;
-  }
-  try {
-    if (!o.g || !o.contract) return null;                // missing sibling or dormant (no completed Owner contract)
-    return o.g.stopNudge(ev.last_assistant_message, o.contract.ownerName);
-  } catch { return null; }
 }
 
 async function main(raw) {
@@ -275,12 +161,9 @@ async function main(raw) {
   const sc = scan(text);
   if (sc.turnStart < 0) return ALLOW();
   if (typeof ev.turn_id === "string" && sc.turnId && ev.turn_id !== sc.turnId) return ALLOW();   // the transcript is not at this turn: say nothing
-  const o = await loadOwner(ev);
   const verdict = evaluate(sc, finalText);
-  const nudge = nudgeOwed(ev, sc, o);
-  if (!verdict.reasons.length && !nudge) return ALLOW();
-  // Only (d): its text alone, with no "send thread X a STOP notice" lines. (a) or (b) as well: their lines plus the report instruction.
-  process.stdout.write(JSON.stringify({ decision: "block", reason: verdict.reasons.length ? blockReason(verdict, nudge ? [`- ${nudge}`] : []) : nudge }));
+  if (!verdict.reasons.length) return ALLOW();
+  process.stdout.write(JSON.stringify({ decision: "block", reason: blockReason(verdict) }));
   process.exit(0);
 }
 

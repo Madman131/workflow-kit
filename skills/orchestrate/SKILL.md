@@ -42,8 +42,8 @@ those calls through PM using `CONSULT:` or `RULING NEEDED:`; the
 Owner-facing asks and layout are governed solely by `core/OWNER_COMMS.md` rules 8 and 10, not mirrored here.
 An unsure consult never times out, waiting rather than becoming authority. **Never end a turn on a
 consult or a wait:** send it, name what you do meanwhile, and do it. **No silent stop:** a PM ending a turn with work owed first sends its Architect `STOP:` reason, next
-action, who must act (Claude backstop: Architect's one-shot idle subscription); an Owner pause updates the
-checklist and writes no report, then quiet (rule 10). An Owner ask goes in the report's `## Needs you` (rules 8, 10), never only an async
+action, who must act (Claude backstop: Architect's one-shot idle subscription); once reported, an Owner pause is quiet; a new blocker or
+risk is a report. An Owner ask goes in the report's `## Needs you` (rules 8, 10), never only an async
 question tool. Review availability, ask routing:
 `core/REVIEW.md` § External gate; authority unchanged.
 

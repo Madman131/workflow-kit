@@ -65,8 +65,8 @@ test("core/README names no adopter's files, gives the STATE fallback, and keeps 
 // v2.50.0 re-pin: trigger (c) (the closing-label rule, and its deferred relay recognition) is removed; the header says so and why.
 test("the sensor header states that trigger (c) is retired and why", () => {
   const h = read("hooks/sensor-stop-notice.mjs");
-  assert.match(h, /\(c\) RETIRED \(v2\.50\.0\)\./);
-  assert.match(h, /that is exactly the waiting stop that must pass|waiting stop rule 10 asks for|exactly the waiting stop/);
+  assert.match(h, /\(c\) REMOVED \(v2\.50\.0\)/);
+  assert.match(h, /is the waiting stop the rule asks for/);
   assert.doesNotMatch(h, /A relayed Owner answer is NOT recognised|label that carries text/, "no live description of the retired closing-label rule");
 });
 

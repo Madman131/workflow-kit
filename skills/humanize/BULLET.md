@@ -10,7 +10,7 @@ Read this before converting anything. These six are carried by a sentence, not b
 still ALSO appear as a row or a bullet — the point is that a reader who skips every list still
 gets them:
 
-1. the one-sentence answer, first line of the message (rule 1);
+1. the one-sentence answer: the report's first bullet (rule 10), else the first line (rule 1);
 2. any risk, blocker, partial failure, bad news, or anything they must decide;
 3. the recommendation and its reason (rule 5);
 4. why it matters to THEM (rule 4);

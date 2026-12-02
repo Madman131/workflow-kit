@@ -27,18 +27,17 @@ test("OWNER_COMMS reconciles rules 1 and 8 and the header note with rule 10", ()
   assert.match(t, /brevity below the divider never drops a fact/);
   assert.doesNotMatch(t, /No change since my last message|EVERY later final response ENDS|A turn with nothing new is the divider and one line/, "D-267 repeat clause and the one-line report are gone");
   assert.match(t, /This is no licence to re-issue tool prompts, retry a rejected transmission or widen an authorization/);
-  assert.match(t.replace(/ > /g, " "), /the report half of rule 10 is checked by that same hook in Claude and by `\.codex\/hooks\/sensor-stop-notice\.mjs` in Codex/);
+  assert.match(t.replace(/ > /g, " "), /Two optional Stop hooks check PRESENCE ONLY and never shape a report\./);   // v2.50.0 round 3: the divider/report check is removed
 });
 
 test("PORTABILITY says what the divider check does, where it is dormant and that it fails open", () => {
   const p = flat("PORTABILITY.md");
-  // v2.50.0 re-pin: the check is the report nudge (an ask with no report, an incomplete report); the divider is its first line.
-  assert.match(p, /`sensor-stop-notice` \(Stop; blocks ONCE so a PM stop reaches its Architect, an Owner ask reaches the Owner inside a rule-10 report and, since v2\.50\.0, an Owner-facing final that asks without a report or carries an incomplete one is nudged; a stop that only waits passes\)/);
-  assert.match(p, /\*\*Rule 10, the report \(v2\.50\.0\), is a third check, and it reads presence only\.\*\*/);
-  assert.match(p, /It fails OPEN: it is dormant without a completed Owner contract and allows on every doubt/);
-  assert.match(p, /`--agent` main session sends `agent_type` WITHOUT `agent_id` \(observed\) and is checked/);
-  assert.match(p, /skips headless `codex exec` seats/);
-  assert.match(p, /`WORKFLOW_KIT_OWNER_DIVIDER="false"`/);
+  // v2.50.0 round 3 re-pin: the divider check (v2.46.0) is removed in both lanes; the divider only marks a report (Claude) or satisfies trigger (b) (Codex).
+  assert.match(p, /`sensor-stop-notice` \(Stop; blocks ONCE so a PM stop reaches its Architect and, since v2\.50\.0, an ask made only through the async question tool reaches a report: the final must hold a divider line or a `## Needs you` heading; presence only, a waiting stop is never nudged\)/);
+  assert.match(p, /\*\*Rule 10 \(v2\.50\.0\): the hooks check presence only and never shape a report\.\*\*/);
+  assert.match(p, /All of it fail OPEN|all of it fail OPEN/);
+  assert.match(p, /`--agent` main session sends `agent_type` WITHOUT `agent_id` \(observed\) and is checked in Claude/);
+  assert.match(p, /`WORKFLOW_KIT_OWNER_DIVIDER` switched only the removed divider check and is ignored/);
 });
 
 test("the README note states the no-repeat change, the (c) narrowing and the SKILL line (D-267)", () => {
@@ -48,7 +47,7 @@ test("the README note states the no-repeat change, the (c) narrowing and the SKI
   assert.match(n, /\*\*No change since my last message\.\*\*/);
   assert.match(n, /trigger \(c\) now applies only to a final with no divider/);
   assert.match(n, /`skills\/orchestrate\/SKILL\.md` line "and is re-listed only when something changed \(rule 8\)"/);
-  assert.match(flat("PORTABILITY.md"), /Trigger \(c\), "an earlier labeled ask stays last", was removed in v2\.50\.0/, "v2.50.0: (c) is retired");
+  assert.match(flat("PORTABILITY.md"), /trigger \(c\) and the divider check \(d\) are removed/, "v2.50.0: (c) and (d) are removed");
 });
 
 test("the README note says what changed, the measured facts, the residuals and what adopters copy", () => {
@@ -70,10 +69,9 @@ test("the README note says what changed, the measured facts, the residuals and w
 test("the hook files carry the shipped contract: exports, the off switch and no new registration", () => {
   const g = read("hooks/guard-owner-comms.mjs"), s = read("hooks/sensor-stop-notice.mjs");
   assert.match(g, /export function hasOwnerDivider\(/);
-  assert.match(g, /export function stopNudge\(/, "v2.50.0: stopNudge replaces dividerReason as the sibling export the sensor calls");
-  assert.match(g, /WORKFLOW_KIT_OWNER_DIVIDER !== "false"/);
-  assert.match(s, /WORKFLOW_KIT_OWNER_DIVIDER === "false"/);
-  assert.match(s, /import\(new URL\("\.\/guard-owner-comms\.mjs", import\.meta\.url\)\.href\)/);
+  // v2.50.0 round 3: the divider check and its sibling loading are removed; the divider predicate stays (it marks a report) and the off switch is gone with the check.
+  assert.doesNotMatch(g, /stopNudge|dividerReason|WORKFLOW_KIT_OWNER_DIVIDER/);
+  assert.doesNotMatch(s, /WORKFLOW_KIT_OWNER_DIVIDER|guard-owner-comms\.mjs/);
 });
 
 test("the v2.46.0 release note is still in the README (the version stamp itself moves with each release; v2.47.0 pins the current one)", () => {

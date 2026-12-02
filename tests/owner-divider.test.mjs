@@ -1,39 +1,37 @@
-// workflow-kit v2.50.0 KIT-OWNER-UPDATES — rule 10 of core/OWNER_COMMS.md (the checklist while work runs, one report when a thread stops
-// for the Owner) and its two Stop sensors. History: v2.46.0 added the divider check, v2.49.0 the four-part layout; v2.50.0 replaces
-// "every final carries a divider" with `stopNudge`.
-//   · the predicates (hooks/guard-owner-comms.mjs hasOwnerDivider, lastDividerIndex, stopNudge), present and absent forms;
-//   · the Claude lane: guard-owner-comms.mjs on a REAL-shaped Stop payload (Claude Code 2.1.312);
-//   · the Codex lane: sensor-stop-notice.mjs check (d), gated on the rollout's session_meta; trigger (c) is retired;
-//   · parity: the guard's duplicated label / Needs-you detectors against the sensor's;
-//   · the collisions: ONE correct report must pass every other trigger of both sensors, and a waiting stop must pass.
+// workflow-kit v2.50.0 KIT-OWNER-UPDATES, round 3 (Architect ruling D-409): the Stop hooks check PRESENCE ONLY and never shape a report.
+//   · the Claude guard (hooks/guard-owner-comms.mjs): the rule-1 narration and size checks, skipped for a message that carries the Owner's divider,
+//     reading the Stop payload's own final message; it no longer asks any message for a divider;
+//   · the Codex sensor (hooks/sensor-stop-notice.mjs): a waiting stop is never nudged (the divider check (d) and trigger (c) are removed);
+//     trigger (b) is in tests/stop-notice.test.mjs;
+//   · the divider predicate and the linear fence stripper the guard keeps.
 // Silent-failure surface, so every run asserts exit 0 (a crash is not an allow). No test calls a real Codex or Claude CLI.
 
-import { spawnSync } from "node:child_process";
+import { spawnSync, execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import * as G from "../hooks/guard-owner-comms.mjs";
-import { stripFences } from "../hooks/guard-owner-comms.mjs";
-import { hasOwnerDivider, lastDividerIndex, stopNudge, askWithoutReportReason, incompleteReportReason } from "../hooks/guard-owner-comms.mjs";
-import { hasLabel, hasNeedsYouAsk } from "../hooks/sensor-stop-notice.mjs";
+import { hasOwnerDivider, lastDividerIndex, stripFences } from "../hooks/guard-owner-comms.mjs";
 import * as F from "./stop-notice-fixtures.mjs";
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const GUARD = path.join(KIT, "hooks", "guard-owner-comms.mjs");
 const SENSOR = path.join(KIT, "hooks", "sensor-stop-notice.mjs");
-const T1 = "01a0f4b0-ddaa-7820-ae21-1a5b2b480dc0", T0 = "01a0f490-e119-75c3-b726-41d2c914c51c", CALL = "call_CVaRgrUcdfM4FMOHnSWkUTF7";
+const T1 = "01a0f4b0-ddaa-7820-ae21-1a5b2b480dc0", T0 = "01a0f490-e119-75c3-b726-41d2c914c51c";
 const STARS = "*********************";
 const ONE = "*******INFORMATION FOR JOSH********";
-// v2.50.0: the report (rule 10). The two opening lines, a recap in three parts, then `---` and `## Needs you`.
 const UPD = "Update 3 · 14:05 · everything since your message at 13:40.";
-const RECAP = ["- **What we're working on and why: the report check.** It keeps your screen readable.", "- **What's done: the check is built in both lanes.** A waiting stop passes.", "- **Where we are: nothing is pushed.** The ask below unblocks the push."];
+const RECAP = ["- **What we're working on and why: the report check.** It keeps your screen readable.", "- **What's done: the check is built.** A waiting stop passes.", "- **Where we are: nothing is pushed.** The ask below unblocks the push."];
 const report = (needs, head = [ONE, UPD]) => [...head, "", ...RECAP, "", "---", "", "## Needs you", "", ...needs].join("\n");
 const SECTION = report(["**Nothing needed from you.**"]);
-const WAITING_FINALS = { empty: "", working: "Working.", status: "The test run is still going.", nothingNeeded: "## Needs you\n\n**Nothing needed from you.**" };
+// A correct report far past the 350-word size ceiling, and the same text with its divider line removed.
+const LONG_REPORT = [ONE, UPD, "", "- **What's done: a long account.** " + "word ".repeat(400), "", "---", "", "## Needs you", "", "**Nothing needed from you.**"].join("\n");
+const LONG_NO_DIVIDER = LONG_REPORT.split("\n").filter((l) => l !== ONE).join("\n");
+const ASK_NO_REPORT = "Status.\n\n**ACTION NEEDED:** run the build in the primary clone.";
+const FENCED_QUOTES = ["Working. For reference:", "", "```", ONE, "Update <n> · <time> · everything since your message at <time>.", "**ACTION NEEDED:** quoted", "## Needs you", "```"].join("\n");
+const WAITING_FINALS = { empty: "", working: "Working.", status: "The test run is still going.", "fenced quotes": FENCED_QUOTES, "ask with no report": ASK_NO_REPORT, "report without Update line": report(["**Nothing needed from you.**"], [ONE]), "divider only": `${ONE}\n\n${RECAP[0]}` };
 
 function cleanEnv(extra = {}) {
   const e = { ...process.env };
@@ -51,16 +49,13 @@ function spawn(script, payload, env, cwd, args = []) {
   assert.equal(r.status, 0, `exit 0 on every path: ${r.stderr}`);
   return r;
 }
-// R6: a test that reads an OLD hook from git must FAIL, never pass vacuously, when the base object is absent (a shallow clone, a copy without .git).
+// A test that reads an OLD hook from git must FAIL, never pass vacuously, when the base object is absent (a shallow clone, a copy without .git).
 function gitShow(rev, file) {
   try { execFileSync("git", ["-C", KIT, "cat-file", "-e", `${rev}^{commit}`], { stdio: "ignore" }); } catch { assert.fail(`base commit ${rev} is not in this checkout: fetch full history (git fetch --unshallow); this test reads the old hook from it`); }
   return execFileSync("git", ["-C", KIT, "show", `${rev}:${file}`], { encoding: "utf8" });
 }
 const blocks = (r) => { assert.notEqual(r.stdout, "", "expected a block"); const j = JSON.parse(r.stdout); assert.equal(j.decision, "block"); return j.reason; };
 const allows = (r, why) => assert.equal(r.stdout, "", why || "expected silence");
-// What no nudge text may teach any more (the retired layout and rules).
-const RETIRED = [/numbers permanent|Numbers are permanent/i, /No change since my last message/, /Still working/i, /## Compliance check/, /last thing in the message/, /ENDS? with|end (?:the message |your message )?with the divider/];
-const noRetired = (r, label = "") => { for (const re of RETIRED) assert.doesNotMatch(r, re, `${label}: the retired text ${re}`); };
 
 test("predicate: present in plain, fenced, bold, heading, CRLF, lower-case and blank-line forms", () => {
   const yes = {
@@ -161,63 +156,6 @@ const SINGLE = report(["1. **Should I merge it?** **NEW** Reply `1 yes`. I recom
 const ASK_NO_DIVIDER = "Status.\n\n**ACTION NEEDED:** run the build in the primary clone.";
 const NEEDS_NO_DIVIDER = "Waiting.\n\n## Needs you\n\n1. **Should I merge it?** Reply `1 yes`. I recommend yes: the suite is green.";
 
-test("stopNudge: a stop that only waits passes, an ask with no report and an incomplete report nudge, a complete report passes", () => {
-  // No divider and no ask: a waiting stop, never forced into a report.
-  for (const [k, t] of Object.entries(WAITING_FINALS)) assert.equal(stopNudge(t, "Josh"), null, `waiting: ${k}`);
-  assert.equal(stopNudge("A paragraph of plain prose about the work.\n\n- one\n- two", "Josh"), null, "prose with no ask");
-  assert.equal(stopNudge("## Needs you\n\n**Nothing needed from you.**", "Josh"), null, "a Needs-you section with no ask is no ask");
-  // No divider, an ask: ask without a report (one of the two CURRENT labels, tagged or numbered or bulleted, or a bold question under Needs you).
-  for (const t of [ASK_NO_DIVIDER, "**AUTHORIZATION NEEDED:** push 1 commit. Reply `1 yes`.", "1. **NEW** **ACTION NEEDED:** run x", "**open since 9:05 pm** **AUTHORIZATION NEEDED:** push", "- **ACTION NEEDED:** x", NEEDS_NO_DIVIDER, "## Needs you\n\n**ACTION NEEDED:** run x"]) {
-    assert.match(stopNudge(t, "Josh") ?? "", /ASK WITHOUT A REPORT/, t);
-  }
-  // The older labels are not asks to the no-divider test (trigger (b) in Codex still reads them through hasLabel): a waiting stop whose prose mentions one is not forced.
-  for (const t of ["1. **DECISION NEEDED:** go?", "- **QUESTION:** why?", "**QUESTION** of scope settled; tests pass.", "**KIT GAP-ACTION NEEDED:** old"]) assert.equal(stopNudge(t, "Josh"), null, t);
-  // A complete report passes, with or without asks, in either divider form.
-  assert.equal(stopNudge(SECTION, "Josh"), null);
-  assert.equal(stopNudge(report(["1. **Ship it?** **NEW** Reply `1 yes`.", "   a) yes", "   b) no"]), "Josh"), null);
-  assert.equal(stopNudge(report(["**Nothing needed from you.**"], [STARS, "INFORMATION FOR JOSH", UPD]), "Josh"), null, "the legacy two-line divider");
-  assert.equal(stopNudge(`notes\n${SECTION}`, "Josh"), null, "progress notes above the divider");
-  // A divider with a piece missing: ONE nudge naming what lacks.
-  const noUpdate = stopNudge(`${ONE}\n\n${RECAP.join("\n")}\n\n---\n\n## Needs you\n\n**Nothing needed from you.**`, "Josh");
-  assert.match(noUpdate, /REPORT INCOMPLETE/); assert.match(noUpdate, /lacks its `Update <n>/); assert.doesNotMatch(noUpdate, /and its `## Needs you` section/);
-  const noNeeds = stopNudge(`${ONE}\n${UPD}\n\n${RECAP.join("\n")}`, "Josh");
-  assert.match(noNeeds, /REPORT INCOMPLETE/); assert.match(noNeeds, /lacks its `## Needs you` section/); assert.doesNotMatch(noNeeds, /lacks its `Update/);
-  const neither = stopNudge(`${ONE}\n\n${RECAP.join("\n")}`, "Josh");
-  assert.match(neither, /lacks its `Update <n>.*line and its `## Needs you` section/, "both missing = one combined reason");
-  assert.equal((neither.match(/REPORT INCOMPLETE/g) || []).length, 1);
-  // The old four-part final (no Update line) is incomplete under v2.50.0.
-  assert.match(stopNudge([ONE, "", "- **The build is done.** It works.", "", "---", "", "## Needs you", "", "**Nothing needed from you.**", "", "---", "", "## Compliance check", "", "- **Rule #1:** x."].join("\n"), "Josh"), /REPORT INCOMPLETE/);
-});
-
-test("stopNudge: the Update line is `Update <n> <separator> <text>` below the divider, any case; a heading must be `## Needs you` below it", () => {
-  const withLine = (line) => `${ONE}\n${line}\n\n${RECAP[0]}\n\n---\n\n## Needs you\n\n**Nothing needed from you.**`;
-  for (const ok of [UPD, "update 2 - 9:00 - since your message", "UPDATE 12 — 09:00", "  Update 7 | now", "Update 1 • x", "Update 4 – y", "Update 5·z", "Update 6 · 14:05"]) assert.equal(stopNudge(withLine(ok), "Josh"), null, ok);
-  for (const bad of ["Update · 14:05 · since", "Updated 3 · 14:05", "Update 3", "Update 3 ·", "Update three · 14:05", "Progress update 3 · 14:05", "Update 3: 14:05", "**Update 3 · 14:05**"]) assert.match(stopNudge(withLine(bad), "Josh") ?? "", /REPORT INCOMPLETE/, bad);
-  assert.match(stopNudge(`${UPD}\n${ONE}\n\n---\n\n## Needs you\n\n**Nothing needed from you.**`, "Josh") ?? "", /REPORT INCOMPLETE/, "an Update line ABOVE the divider does not count");
-  assert.match(stopNudge(`${ONE}\n${UPD}\n\n---\n\n### Needs you\n\n**Nothing needed from you.**`, "Josh") ?? "", /lacks its `## Needs you`/, "a ### heading is not the section");
-  assert.match(stopNudge(`${ONE}\n${UPD}\n\n---\n\n## Needs you (open)\n\n**Nothing needed from you.**`, "Josh") ?? "", /lacks its `## Needs you`/);
-  assert.equal(stopNudge(`${ONE}\n${UPD}\n\n---\n\n## NEEDS  YOU \n\nx`, "Josh"), null, "heading case and spacing");
-  assert.match(stopNudge(`${UPD}\n## Needs you\n${ONE}`, "Josh") ?? "", /REPORT INCOMPLETE/, "both pieces must sit BELOW the divider");
-});
-
-test("stopNudge: fail open on a non-string text or an empty name, and a divider for another name is no divider", () => {
-  for (const t of [undefined, null, 5, {}, []]) assert.equal(stopNudge(t, "Josh"), null, `text ${JSON.stringify(t)}`);
-  for (const n of ["", "   ", undefined, null, 7]) assert.equal(stopNudge(ASK_NO_DIVIDER, n), null, `name ${JSON.stringify(n)}`);
-  assert.match(stopNudge(`${ONE}\n${UPD}\n\n---\n\n## Needs you\n\n**ACTION NEEDED:** x`, "Mary") ?? "", /ASK WITHOUT A REPORT/, "a divider for another name is no divider");
-  assert.equal(stopNudge("**Nothing**", "Josh"), null);
-});
-
-test("the nudge texts teach rule 10 of v2.50.0 and none of the retired layout", () => {
-  for (const r of [askWithoutReportReason("Josh"), incompleteReportReason("Josh", ["its `Update <n> · <time> · everything since your message at <time>.` line"])]) {
-    for (const needle of ["rule 10", ONE, "Update <n> · <time> · everything since your message at <time>.", "at most seven bullets", "## Needs you", "NEW first", "starting again at 1 in every report", "a), b), c)", "code block", "Nothing needed from you", "AUTHORIZATION NEEDED ask carries three one-sentence compliance lines", "PushNotification", "cannot retract", "stands on its own", "checklist", "the one word Working", "once per turn"]) assert.ok(r.includes(needle), needle);
-    noRetired(r, "nudge text");
-    for (const old of ["What happened", "What you need to know", "What I need from you", "DECISION NEEDED"]) assert.ok(!r.includes(old), `the old layout is not taught: ${old}`);
-    assert.ok(!r.includes("INFORMATION FOR Josh"), "capitals");
-    assert.ok(!r.includes(STARS), "the retired two-line form is not taught");
-  }
-  assert.match(askWithoutReportReason("Josh"), /^ASK WITHOUT A REPORT/);
-  assert.match(incompleteReportReason("Josh", ["x"]), /^REPORT INCOMPLETE/);
-});
 
 // ---------- Claude lane ----------
 function claudeRun(dir, { final, user = "please build the divider check and then tell me when you are finished with it, in full", extra = {}, payload = {}, env = {}, transcript = true, contract = true, rows = null }) {
@@ -229,461 +167,97 @@ function claudeRun(dir, { final, user = "please build the divider check and then
   return spawn(GUARD, { ...base, ...extra, ...payload }, { CLAUDE_PROJECT_DIR: dir, ...env }, dir);
 }
 
-test("Claude lane: a waiting stop passes (empty, Working., a plain status sentence); a complete report passes", () => withDir((dir) => {
-  for (const [k, final] of Object.entries(WAITING_FINALS)) allows(claudeRun(dir, { final }), `waiting stop: ${k}`);
-  allows(claudeRun(dir, { final: "", payload: { last_assistant_message: "" } }), "empty last_assistant_message");
+test("Claude lane: a stop is never nudged for shape: waiting stops, an ask with no report, a report with no Update line or no Needs-you, quoted dividers", () => withDir((dir) => {
+  for (const [k, final] of Object.entries(WAITING_FINALS)) allows(claudeRun(dir, { final }), `never nudged: ${k}`);
   allows(claudeRun(dir, { final: `Done.\n\n${SECTION}` }), "a complete report");
-  allows(claudeRun(dir, { final: report(["1. **Ship it?** **NEW** Reply `1 yes`.", "   a) yes", "   b) no"]) }), "a complete report with an ask, numbered from 1");
+  allows(claudeRun(dir, { final: "Working." }, ), "Working.");
 }));
 
-test("Claude lane: an ask with no report blocks once (label line, then a Needs-you ask); the text is the v2.50.0 text", () => withDir((dir) => {
-  const a = blocks(claudeRun(dir, { final: ASK_NO_DIVIDER }));
-  assert.match(a, /ASK WITHOUT A REPORT/); noRetired(a, "label");
-  assert.doesNotMatch(a, /Cut the narration|rule 1\)/, "a report-only block is not the rule-1 text");
-  const b = blocks(claudeRun(dir, { final: NEEDS_NO_DIVIDER }));
-  assert.match(b, /ASK WITHOUT A REPORT/);
+test("Claude lane: the size check is skipped for a message with the divider and still fires without it; narration above a divider is not nudged", () => withDir((dir) => {
+  const short = "ready to ship?";
+  allows(claudeRun(dir, { final: LONG_REPORT, user: short }), "a long correct report passes a short-question prompt");
+  assert.equal(hasOwnerDivider(LONG_NO_DIVIDER, "Josh"), false, "precondition: the control text has no divider");
+  const r = blocks(claudeRun(dir, { final: LONG_NO_DIVIDER, user: short }));
+  assert.match(r, /SIZE MISMATCH/);
+  assert.match(r, /in the report's first bullet \(rule 10\)/);
+  // narration
+  const narr = "Let me check the config and report back.";
+  allows(claudeRun(dir, { final: `${narr}\n\n${SECTION}` }), "narration above a divider is not nudged");
+  assert.match(blocks(claudeRun(dir, { final: narr })), /narrates the work/);
+  assert.match(blocks(claudeRun(dir, { final: `${narr}\n\n${ASK_NO_REPORT}` })), /narrates the work/, "no divider: the base rule-1 check still reads it");
+  // the legacy two-line divider also marks a report
+  allows(claudeRun(dir, { final: LONG_REPORT.replace(ONE, `${STARS}\nINFORMATION FOR JOSH`), user: short }));
+  // a divider for another name marks nothing
+  assert.match(blocks(claudeRun(dir, { final: LONG_REPORT.replace(ONE, "*******INFORMATION FOR MARY********"), user: short })), /SIZE MISMATCH/);
 }));
 
-test("Claude lane: a report with no Update line, no Needs-you heading, or neither nudges once with the right reason", () => withDir((dir) => {
-  const noUpdate = blocks(claudeRun(dir, { final: report(["**Nothing needed from you.**"], [ONE]) }));
-  assert.match(noUpdate, /REPORT INCOMPLETE/); assert.match(noUpdate, /lacks its `Update/); assert.doesNotMatch(noUpdate, /and its `## Needs you` section/);
-  const noNeeds = blocks(claudeRun(dir, { final: `${ONE}\n${UPD}\n\n${RECAP.join("\n")}` }));
-  assert.match(noNeeds, /lacks its `## Needs you` section/); assert.doesNotMatch(noNeeds, /lacks its `Update/);
-  const both = blocks(claudeRun(dir, { final: `${ONE}\n\n${RECAP.join("\n")}` }));
-  assert.match(both, /line and its `## Needs you` section/);
-  noRetired(both, "combined");
-  // The v2.49.0 four-part final (divider, summary, Needs you, Compliance check, no Update line) is nudged once.
-  const old = [ONE, "", "- **The build is done.** It works.", "", "---", "", "## Needs you", "", "**Nothing needed from you.**", "", "---", "", "## Compliance check", "", "- **Rule #1:** x.", "- **KISS / Root cause:** y.", "- **Zoom Out:** z."].join("\n");
-  assert.match(blocks(claudeRun(dir, { final: old })), /lacks its `Update/);
+test("Claude lane: the follow-up text under a rule-1 block is true under rule 10 and carries no retired text", () => withDir((dir) => {
+  const r = blocks(claudeRun(dir, { final: "Let me check the config and report back." }));
+  assert.match(r, /Cut the narration and the unrequested inventory; offer it in one clause\. Do not apologise or explain the correction; just send the better answer\./, "the base sentences are unchanged");
+  assert.match(r, /must follow rule 10 of core\/OWNER_COMMS\.md: a stop that only waits on your own work writes nothing, or the one word Working\.; a stop for Josh is one report/);
+  for (const re of [/numbers permanent/i, /No change since my last message/, /Still working/i, /## Compliance check/, /last thing in the message/, /OWNER DIVIDER MISSING/, /ASK WITHOUT/, /REPORT INCOMPLETE/]) assert.doesNotMatch(r, re, String(re));
 }));
 
-test("Claude lane: the second stop (stop_hook_active true), a subagent event and a Stop with agent_id all allow", () => withDir((dir) => {
-  const final = ASK_NO_DIVIDER;
+test("Claude lane: the Stop payload's last_assistant_message IS the final message; an empty waiting stop after tool calls passes; an unreadable or absent transcript passes", () => withDir((dir) => {
+  const user = { type: "user", message: { role: "user", content: "please build the check and tell me when you are finished with it, in full" } };
+  const pre = { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Let me check the config and report back." }] } };
+  const tool = { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }] } };
+  const result = { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } };
+  allows(claudeRun(dir, { final: "", rows: [user, pre, tool, result] }), "empty final + an earlier preamble in the transcript");
+  allows(claudeRun(dir, { final: "Working.", rows: [user, pre, tool, result] }), "Working. + an earlier preamble");
+  const done = { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Done." }] } };
+  assert.match(blocks(claudeRun(dir, { final: "Let me check the config and report back.", rows: [user, done] })), /narrates the work/, "narration is read from the payload, not the transcript's last text");
+  const short = { type: "user", message: { role: "user", content: "ready to ship?" } };
+  assert.match(blocks(claudeRun(dir, { final: "word ".repeat(400), rows: [short, done] })), /SIZE MISMATCH/, "size is read from the payload");
+  allows(claudeRun(dir, { final: "word ".repeat(400), transcript: false, payload: { transcript_path: path.join(dir, "absent.jsonl") } }), "absent transcript file");
+  allows(claudeRun(dir, { final: "Let me check the config.", payload: { transcript_path: undefined } }), "no transcript_path");
+  // a legacy transcript-only payload (no last_assistant_message) still gets the rule-1 checks
+  assert.match(blocks(claudeRun(dir, { final: "Let me check the config and report back.", payload: { last_assistant_message: undefined } })), /narrates the work/);
+  allows(claudeRun(dir, { final: ASK_NO_REPORT, payload: { last_assistant_message: undefined } }), "transcript-only: an ask with no report is not checked");
+}));
+
+test("Claude lane: the second stop, a subagent event, a Stop with agent_id, a dormant contract, malformed input and the off switch allow; exit 0 always", () => withDir((dir) => {
+  const final = "Let me check the config and report back.";
+  assert.match(blocks(claudeRun(dir, { final })), /narrates the work/);   // the same input does block: the silences below are the guards, not a dead hook
   allows(claudeRun(dir, { final, payload: { stop_hook_active: true } }), "second stop");
-  allows(claudeRun(dir, { final, payload: { hook_event_name: "SubagentStop", agent_id: "a1", agent_type: "general-purpose", agent_transcript_path: path.join(dir, "sub.jsonl") } }), "SubagentStop");
-  allows(claudeRun(dir, { final, payload: { agent_id: "a1" } }), "a Stop that carries agent_id");
-  allows(claudeRun(dir, { final, payload: { hook_event_name: "SubagentStop" } }), "SubagentStop without agent_id is still not a Stop");
-  for (const v of [undefined, null, "false", 0]) allows(claudeRun(dir, { final, payload: { stop_hook_active: v } }), `stop_hook_active ${JSON.stringify(v)} is not an explicit false`);
-  blocks(claudeRun(dir, { final }));   // the same input does block: the silences above are the guards, not a dead hook
-}));
-
-test("Claude lane: a main session started with --agent (agent_type, no agent_id) IS checked", () => withDir((dir) => {
-  const reason = blocks(claudeRun(dir, { final: ASK_NO_DIVIDER, payload: { agent_type: "general-purpose" } }));
-  assert.match(reason, /ASK WITHOUT A REPORT/);
-  allows(claudeRun(dir, { final: `Done.\n\n${SECTION}`, payload: { agent_type: "general-purpose" } }));
-}));
-
-test("Claude lane: every unreadable or unrecognised shape allows and exits 0", () => withDir((dir) => {
-  armed(dir);
   allows(spawn(GUARD, "", { CLAUDE_PROJECT_DIR: dir }, dir), "empty stdin");
   allows(spawn(GUARD, "not json {", { CLAUDE_PROJECT_DIR: dir }, dir), "malformed stdin");
   allows(spawn(GUARD, "null", { CLAUDE_PROJECT_DIR: dir }, dir), "null");
-  allows(claudeRun(dir, { final: "Working.", transcript: false, payload: { transcript_path: path.join(dir, "absent.jsonl") } }), "missing transcript, a waiting final");
-  assert.match(blocks(claudeRun(dir, { final: ASK_NO_DIVIDER, transcript: false, payload: { transcript_path: path.join(dir, "absent.jsonl") } })), /ASK WITHOUT A REPORT/, "R2: a missing transcript cannot hide an ask");
-  allows(claudeRun(dir, { final: ASK_NO_DIVIDER, payload: { last_assistant_message: undefined } }), "payload without last_assistant_message");
-  allows(claudeRun(dir, { final: ASK_NO_DIVIDER, payload: { last_assistant_message: 7 } }), "non-string last_assistant_message");
-  allows(claudeRun(dir, { final: ASK_NO_DIVIDER, env: { WORKFLOW_KIT_OWNER_DIVIDER: "false" } }), "report-check off switch");
-  allows(claudeRun(dir, { final: ASK_NO_DIVIDER, env: { WORKFLOW_KIT_COMMS_GUARD: "false" } }), "whole-guard off switch");
-  // "FALSE" or "0" is not the explicit string: the check still runs.
-  assert.match(blocks(claudeRun(dir, { final: ASK_NO_DIVIDER, env: { WORKFLOW_KIT_OWNER_DIVIDER: "0" } })), /ASK WITHOUT A REPORT/);
+  allows(claudeRun(dir, { final, env: { WORKFLOW_KIT_COMMS_GUARD: "false" } }), "off switch");
+  withDir((bare) => allows(claudeRun(bare, { final, contract: false }), "no contract: dormant"));
+  withDir((bare) => { mkdirSync(path.join(bare, "core"), { recursive: true }); writeFileSync(path.join(bare, "core", "OWNER_COMMS.md"), "# x\n\n## How to talk to {{OWNER_NAME}} — Owner, not a developer\n"); allows(claudeRun(bare, { final, contract: false }), "unfilled placeholder"); });
 }));
 
-test("Claude lane: a dormant contract allows (no file, no heading, unfilled placeholder)", () => withDir((dir) => {
-  allows(claudeRun(dir, { final: ASK_NO_DIVIDER, contract: false }), "no core/OWNER_COMMS.md");
-  mkdirSync(path.join(dir, "core"), { recursive: true });
-  writeFileSync(path.join(dir, "core", "OWNER_COMMS.md"), "# x\n\n## How to talk to {{OWNER_NAME}} — Owner, not a developer\n");
-  allows(claudeRun(dir, { final: ASK_NO_DIVIDER, contract: false }), "unfilled {{OWNER_NAME}}");
-}));
-
-test("Claude lane: rule-1 narration AND an ask with no report give ONE block carrying both", () => withDir((dir) => {
-  const reason = blocks(claudeRun(dir, { final: `Let me check the config and report back.\n\n${ASK_NO_DIVIDER}` }));
-  assert.match(reason, /narrates the work/);
-  assert.match(reason, /ASK WITHOUT A REPORT/);
-  assert.match(reason, /ONE follow-up that fixes both\./);
-  // rule-1 only (a complete report): the rule-1 block with the v2.50.0 follow-up text, no report nudge.
-  const only = blocks(claudeRun(dir, { final: `Let me check the config and report back.\n\n${SECTION}` }));
-  assert.match(only, /narrates the work/);
-  assert.doesNotMatch(only, /ASK WITHOUT A REPORT|REPORT INCOMPLETE/);
-  // narration on a waiting stop: the rule-1 block alone, and its follow-up text offers Working.
-  const wait = blocks(claudeRun(dir, { final: "Let me check the config and report back." }));
-  assert.match(wait, /narrates the work/); assert.doesNotMatch(wait, /ASK WITHOUT A REPORT|REPORT INCOMPLETE/);
-  assert.match(wait, /or the one word Working\./);
-  noRetired(only, "rule-1 follow-up"); noRetired(wait, "rule-1 follow-up (waiting)"); noRetired(reason, "combined");
-}));
-
-// ---------- Codex lane ----------
-function codexStop(dir, lines, final, { meta = F.sessionMeta(), extra = {}, env = {}, contract = true, script = SENSOR, args = [], contractDir = dir } = {}) {
-  if (contract) armed(contractDir);
+// ---------- Codex lane: a waiting stop is never nudged (the divider check (d) and trigger (c) are removed) ----------
+function codexStop(dir, lines, final, { extra = {}, env = {} } = {}) {
+  armed(dir);
   const file = path.join(dir, "rollout.jsonl");
-  writeFileSync(file, F.transcript(...(meta ? [meta] : []), ...lines, F.assistant(T1, final)));
-  return spawn(script, { session_id: "s", turn_id: T1, transcript_path: file, cwd: dir, hook_event_name: "Stop", model: "gpt-test", permission_mode: "default", stop_hook_active: false, last_assistant_message: final, ...extra }, env, os.tmpdir(), args);
+  writeFileSync(file, F.transcript(F.sessionMeta(), ...lines, F.assistant(T1, final)));
+  return spawn(SENSOR, { session_id: "s", turn_id: T1, transcript_path: file, cwd: dir, hook_event_name: "Stop", model: "gpt-test", permission_mode: "default", stop_hook_active: false, last_assistant_message: final, ...extra }, env, os.tmpdir(), ["--project-dir", dir]);
 }
 const turn = (t = T1) => [F.agentsMd(t), F.taskStarted(t)];
-const asked = () => [...turn(), F.asyncAsk(T1, CALL), F.asyncAck(T1, CALL)];
 
-test("Codex lane: a waiting stop passes (empty, Working., a plain status sentence); an ask with no report and an incomplete report block once; a complete report passes", () => withDir((dir) => {
-  for (const [k, final] of Object.entries(WAITING_FINALS)) allows(codexStop(dir, turn(), final), `waiting stop: ${k}`);
-  const a = blocks(codexStop(dir, turn(), ASK_NO_DIVIDER));
-  assert.match(a, /ASK WITHOUT A REPORT/); noRetired(a, "codex ask");
-  assert.doesNotMatch(a, /STOP NOTICE OWED|send thread|STOP: <reason>/, "no stop-notice lines when only (d) fires");
-  assert.match(blocks(codexStop(dir, turn(), NEEDS_NO_DIVIDER)), /ASK WITHOUT A REPORT/);
-  const noUpdate = blocks(codexStop(dir, turn(), report(["**Nothing needed from you.**"], [ONE])));
-  assert.match(noUpdate, /REPORT INCOMPLETE/); assert.match(noUpdate, /lacks its `Update/);
-  assert.match(blocks(codexStop(dir, turn(), `${ONE}\n${UPD}\n\n${RECAP.join("\n")}`)), /lacks its `## Needs you` section/);
-  assert.match(blocks(codexStop(dir, turn(), `${ONE}\n\n${RECAP.join("\n")}`)), /line and its `## Needs you` section/, "both missing = one combined reason");
-  allows(codexStop(dir, turn(), `Done.\n\n${SECTION}`));
-  allows(codexStop(dir, turn(), `Done.\n\n${SECTION}`, { meta: F.sessionMeta({ originator: "codex_work_desktop" }) }), "the other observed Desktop originator");
-  assert.match(blocks(codexStop(dir, turn(), ASK_NO_DIVIDER, { meta: F.sessionMeta({ originator: "codex_work_desktop" }) })), /ASK WITHOUT A REPORT/);
-}));
-
-test("Codex lane: headless exec seats, Claude's codex plugin, no session_meta and a non-user thread allow", () => withDir((dir) => {
-  const none = ASK_NO_DIVIDER;
-  allows(codexStop(dir, turn(), none, { meta: F.sessionMeta({ originator: "codex_exec", source: "exec", thread_source: "user" }) }), "the observed exec seat");
-  allows(codexStop(dir, turn(), none, { meta: F.sessionMeta({ source: "exec" }) }), "source exec alone");
-  allows(codexStop(dir, turn(), none, { meta: F.sessionMeta({ originator: "codex_exec" }) }), "originator codex_exec alone");
-  allows(codexStop(dir, turn(), none, { meta: F.sessionMeta({ originator: "Claude Code", source: "vscode", thread_source: undefined }) }), "Claude's codex plugin");
-  allows(codexStop(dir, turn(), none, { meta: null }), "no session_meta");
-  allows(codexStop(dir, turn(), none, { meta: F.sessionMeta({ source: null }) }), "a non-string source");
-  allows(codexStop(dir, turn(), none, { meta: F.sessionMeta({ thread_source: "subagent" }) }), "a spawned thread");
-  assert.match(blocks(codexStop(dir, turn(), none, { meta: F.sessionMeta({ thread_source: undefined }) })), /ASK WITHOUT A REPORT/, "an absent thread_source is a user session");
-}));
-
-test("Codex lane: the second stop, the off switch, a dormant contract and a missing contract all allow", () => withDir((dir) => {
-  const none = ASK_NO_DIVIDER;
-  allows(codexStop(dir, turn(), none, { extra: { stop_hook_active: true } }), "second stop");
-  allows(codexStop(dir, turn(), none, { env: { WORKFLOW_KIT_OWNER_DIVIDER: "false" } }), "report-check off switch");
-  allows(codexStop(dir, turn(), none, { env: { WORKFLOW_KIT_STOP_NOTICE_SENSOR: "false" } }), "whole-sensor off switch");
-  withDir((bare) => allows(codexStop(bare, turn(), none, { contract: false }), "no contract: dormant"));
-  // cwd absent: the root falls back to process.cwd() (os.tmpdir() here, which has no contract) — silence, never a crash.
-  allows(codexStop(dir, turn(), none, { extra: { cwd: undefined } }), "no cwd");
-}));
-
-test("Codex lane: (a) and (d) together give ONE block carrying both; (a) alone is byte-identical to today", () => withDir((dir) => {
-  const both = blocks(codexStop(dir, [...turn(), F.delegation(T1, F.ARCHITECT)], ASK_NO_DIVIDER));
-  assert.match(both, /STOP NOTICE OWED/);
-  assert.ok(both.includes(`this turn received a message from thread ${F.ARCHITECT} and sent it none`));
-  assert.match(both, /ASK WITHOUT A REPORT/);
-  assert.equal((both.match(/Then end the turn\./g) || []).length, 1);
-  noRetired(both, "(a)+(d)");
-  const aOnly = blocks(codexStop(dir, [...turn(), F.delegation(T1, F.ARCHITECT)], `Done.\n\n${SECTION}`));
-  assert.doesNotMatch(aOnly, /ASK WITHOUT A REPORT|REPORT INCOMPLETE/);
-  assert.match(aOnly, /STOP NOTICE OWED/);
-  // a waiting final with a delegation owed: (a) only
-  const waiting = blocks(codexStop(dir, [...turn(), F.delegation(T1, F.ARCHITECT)], "Working."));
-  assert.match(waiting, /STOP NOTICE OWED/); assert.doesNotMatch(waiting, /ASK WITHOUT A REPORT|REPORT INCOMPLETE/);
-}));
-
-test("Codex lane: the sensor copied ALONE (no sibling) still runs (a) and (b), skips (d) and exits 0", () => withDir((dir) => {
-  const solo = path.join(dir, "solo", ".codex", "hooks"); mkdirSync(solo, { recursive: true });
-  copyFileSync(SENSOR, path.join(solo, "sensor-stop-notice.mjs"));
-  const script = path.join(solo, "sensor-stop-notice.mjs");
-  const a = blocks(codexStop(dir, [...turn(), F.delegation(T1, F.ARCHITECT)], "Done.", { script }));
-  assert.match(a, /STOP NOTICE OWED/);
-  assert.doesNotMatch(a, /ASK WITHOUT A REPORT|REPORT INCOMPLETE/);
-  allows(codexStop(dir, turn(), ASK_NO_DIVIDER, { script }), "(d) alone is skipped without the sibling");
-}));
-
-// ---------- trigger (b) with (d): an ask is accepted only inside a report ----------
-test("Codex (b)+(d): an async ask with a no-divider final blocks once; a label clears (b) but (d) still blocks the ask without a report; a correct report passes", () => withDir((dir) => {
-  const pending = blocks(codexStop(dir, asked(), "The question is pending."));
-  assert.match(pending, /request_user_input_async/); assert.doesNotMatch(pending, /ASK WITHOUT A REPORT/, "no ask in the final, so (d) is silent: (b) alone");
-  noRetired(pending, "(b)");
-  // The label clears (b)...
-  const labelled = blocks(codexStop(dir, asked(), ASK_NO_DIVIDER));
-  assert.doesNotMatch(labelled, /request_user_input_async|STOP NOTICE OWED/, "(b) is cleared by the label");
-  // ...and (d) still blocks it: an ask outside a report.
-  assert.match(labelled, /ASK WITHOUT A REPORT/);
-  assert.match(blocks(codexStop(dir, asked(), NEEDS_NO_DIVIDER)), /ASK WITHOUT A REPORT/, "a plain Needs-you ask clears (b), and (d) still blocks it");
-  // (b) and (d) both: the divider is present but the Update line is missing and the section holds no ask.
-  const both = blocks(codexStop(dir, asked(), `${ONE}\n\n${RECAP.join("\n")}\n\n---\n\n## Needs you\n\n**Nothing needed from you.**`));
-  assert.match(both, /request_user_input_async/); assert.match(both, /REPORT INCOMPLETE/);
-  assert.equal((both.match(/Then end the turn\./g) || []).length, 1);
-  // A correct report with an ask passes (b) and (d).
-  allows(codexStop(dir, asked(), report(["1. **Ship it?** **NEW** Reply `1 yes`.", "   a) yes", "   b) no"])), "(b) and (d) with a single plain ask");
-  allows(codexStop(dir, asked(), CORRECT), "(b) and (d) with the labelled asks");
-  // The Owner answered: the same labelled no-divider final is now an ordinary ask-without-report, still nudged once.
-  assert.match(blocks(codexStop(dir, [...asked(), F.questionReply(T1, CALL)], ASK_NO_DIVIDER)), /ASK WITHOUT A REPORT/);
-}));
-
-test("Codex (c) is retired: an earlier labeled ask with no Owner message since does not nudge a waiting final, with or without a contract", () => withDir((dir) => {
+test("Codex lane: a waiting stop is never nudged for shape, in any session shape, with or without a contract, and after an earlier labeled ask", () => withDir((dir) => {
   const early = [F.agentsMd(T0), F.taskStarted(T0), F.assistant(T0, "Waiting.\n\n**ACTION NEEDED:** run the build."), ...turn()];
-  for (const [k, final] of Object.entries(WAITING_FINALS)) allows(codexStop(dir, early, final), `contract, waiting stop: ${k}`);
-  withDir((bare) => allows(codexStop(bare, early, "Still waiting on the build.", { contract: false }), "dormant contract: nothing left of (c)"));
-  allows(codexStop(dir, early, "No change: the recorded authorization blocker remains."), "the old (c) text for a heartbeat-style status");
-  // The sensor source carries no (c): no C_REASON, no earlier-ask scan.
-  const src = readFileSync(SENSOR, "utf8");
-  assert.doesNotMatch(src, /C_REASON|earlierAsk|endsWithLabel|finals\.push/);
-}));
-
-// ---------- parity: the guard's duplicated detectors against the sensor's ----------
-const CORPUS = [
-  "", "Working.", "plain prose", "**ACTION NEEDED:** run x", "- **ACTION NEEDED:** run x", "1. **ACTION NEEDED:** run x", "**1) ACTION NEEDED:** run x", "**AUTHORIZATION NEEDED** approve", "**AUTHORIZATION NEEDED:** push",
-  "**DECISION NEEDED:** old", "**KIT GAP-ACTION NEEDED:** gap", "**KIT GAP ACTION NEEDED:** x", "**QUESTION:** why", "**RECOMMENDATION:** x", "mid-line **ACTION NEEDED:** x", "ACTION NEEDED: not bold", "a\n- **QUESTION:** x",
-  "## Needs you\n\n**Ship it?**", "## Needs you\n\n1. **Ship it?** Reply `1 yes`.", "## Needs you\n\n**1) Ship it?**", "## Needs you\n\n- **Ship it?** yes", "## Needs you\n\n**Nothing needed from you.**", "## Needs you\n\n**None.**",
-  "## Needs you\n\n**Nothing needed from you.**\n\n2. **Second?** `2 yes`", "## Needs you\n\n```\n**Ship it?**\n```", "~~~\n## Needs you\n**Ship it?**\n~~~", "## Needs you\n\n---\n\n**Ship it?**", "## Needs you\n\n### Next\n**Ship it?**",
-  "## Needs you\n\n1. **AUTHORIZATION NEEDED:** may I push. Reply `1 yes`.", "## Needs you\n\n**NOTE NEEDED:** nothing", "## needs  you  \n1. **Ship it?**", "## Needs you\n\n***\n", "## Needs you\n## Compliance check\n**Ship it?**",
-  "## Needs you\n\n1. **NEW** **Ship it?** x", "## Needs you\n\n1. **Should I merge it?** Reply `1 yes`.\n   a) yes\n\n2. **ACTION NEEDED:** run this:\n\n```\ngit pull\n```", SECTION, "x\r\n## Needs you\r\n**Ship it?**\r\n",
-];
-test("an ask tagged NEW or open since is seen in either position; a tag with no question is no ask (both copies)", () => {
-  const ask = (line) => `## Needs you\n\n${line}\n`;
-  for (const f of [G.hasNeedsYouAsk, hasNeedsYouAsk]) {
-    assert.equal(f(ask("1. **NEW** **Ship it?** Reply `1 yes`.")), true);
-    assert.equal(f(ask("1. **open since 9:05 pm** **Ship it?** Reply `1 yes`.")), true);
-    assert.equal(f(ask("1. **Ship it?** **NEW** Reply `1 yes`.")), true);
-    assert.equal(f(ask("1. **NEW** **AUTHORIZATION NEEDED:** push it.")), true);
-    assert.equal(f(ask("1. **NEW** Nothing to decide.")), false);
-    assert.equal(f(ask("1. **NEW** **Nothing needed from you.**")), false);
-    assert.equal(f(ask("**Nothing needed from you.** **NEW** **Ship it?**")), false, "only a tag span is skipped, never a statement");
+  for (const [k, final] of Object.entries(WAITING_FINALS)) {
+    allows(codexStop(dir, turn(), final), `never nudged: ${k}`);
+    allows(codexStop(dir, early, final), `after an earlier labeled ask with no Owner message since: ${k}`);
   }
-});
-
-test("parity: the guard's duplicated hasLabel and hasNeedsYouAsk agree with the sensor's on a corpus (and on non-strings)", () => {
-  assert.ok(CORPUS.length >= 35);
-  for (const t of CORPUS) {
-    assert.equal(G.hasLabel(t), hasLabel(t), `hasLabel ${JSON.stringify(t.slice(0, 60))}`);
-    assert.equal(G.hasNeedsYouAsk(t), hasNeedsYouAsk(t), `hasNeedsYouAsk ${JSON.stringify(t.slice(0, 60))}`);
-  }
-  for (const t of [undefined, null, 5, {}, []]) { assert.equal(G.hasLabel(t), hasLabel(t)); assert.equal(G.hasNeedsYouAsk(t), hasNeedsYouAsk(t)); }
-  // A sanity floor: the corpus holds both polarities of each detector, so agreement is not two constant functions.
-  assert.ok(CORPUS.some((t) => G.hasLabel(t)) && CORPUS.some((t) => !G.hasLabel(t)));
-  assert.ok(CORPUS.some((t) => G.hasNeedsYouAsk(t)) && CORPUS.some((t) => !G.hasNeedsYouAsk(t)));
-  // The two source patterns are the same text.
-  const pat = (file, name) => readFileSync(file, "utf8").split("\n").find((l) => l.startsWith(`const ${name} = `));
-  for (const name of ["LABEL_LINE", "NEEDS_HEADING", "SECTION_END", "FENCE", "ASK_OPEN", "ASK_TAG", "ASK_LABEL"]) assert.equal(pat(GUARD, name), pat(SENSOR, name), name);
-});
-
-test("collision, Claude lane: the correct report passes narration and size with a non-short user prompt; without its divider it blocks once as an ask without a report", () => withDir((dir) => {
-  allows(claudeRun(dir, { final: CORRECT }));
-  allows(claudeRun(dir, { final: CORRECT, user: "ready to ship?" }), "even answering a short question: the report is under the size ceiling");
-  assert.equal(hasOwnerDivider(WITHOUT, "Josh"), false, "the fixture really has no divider");
-  const reason = blocks(claudeRun(dir, { final: WITHOUT }));
-  assert.match(reason, /ASK WITHOUT A REPORT/);
-  assert.doesNotMatch(reason, /narrates|SIZE MISMATCH/);
+  allows(codexStop(dir, turn(), `Done.\n\n${SECTION}`), "a complete report");
+  withDir((bare) => allows(spawn(SENSOR, JSON.stringify({ hook_event_name: "Stop", turn_id: T1, transcript_path: path.join(bare, "x"), stop_hook_active: false, last_assistant_message: "Working." }), {}, bare), "no contract, no transcript"));
+  allows(codexStop(dir, turn(), ASK_NO_REPORT, { env: { WORKFLOW_KIT_STOP_NOTICE_SENSOR: "false" } }), "off switch");
 }));
 
-test("collision, legacy two-line form: a report with it still passes both sensors", () => withDir((dir) => {
-  assert.equal(hasOwnerDivider(CORRECT_LEGACY, "Josh"), true);
-  allows(claudeRun(dir, { final: CORRECT_LEGACY }));
-  allows(codexStop(dir, asked(), CORRECT_LEGACY), "(b)");
-}));
-
-test("collision, Codex lane: the correct report passes (b) and (d); without its divider it blocks once as an ask without a report", () => withDir((dir) => {
-  allows(codexStop(dir, asked(), CORRECT), "(b) with an unanswered async ask");
-  const reason = blocks(codexStop(dir, asked(), WITHOUT));
-  assert.match(reason, /ASK WITHOUT A REPORT/);
-  assert.doesNotMatch(reason, /STOP NOTICE OWED/, "(b) is satisfied by the labels, so only the report is owed");
-}));
-
-test("collision: a report with ONE plain ask and no label passes (b) and (d) after an async ask, and the Claude guard", () => withDir((dir) => {
-  assert.equal(hasLabel(SINGLE), false, "precondition: no label anywhere in the fixture");
-  allows(claudeRun(dir, { final: SINGLE }));
-  allows(codexStop(dir, asked(), SINGLE), "(b) with a single plain ask");
-  const noAsk = SINGLE.replace(/1\. \*\*Should I merge it\?\*\*.*\n.*\n.*$/, "**Nothing needed from you.**");
-  assert.match(noAsk, /Nothing needed from you/);
-  assert.match(blocks(codexStop(dir, asked(), noAsk)), /request_user_input_async/, "(b): an async ask with an empty Needs-you section still blocks");
-}));
-
-test("kill-pass: a second stop after either block never blocks again (no wedge), in both lanes", () => withDir((dir) => {
-  allows(claudeRun(dir, { final: "Let me check the config.", payload: { stop_hook_active: true } }));
-  allows(codexStop(dir, [...turn(), F.delegation(T1, F.ARCHITECT)], "Done.", { extra: { stop_hook_active: true } }));
-}));
-
-// ---------- R1 repair batch (v2.46.0), re-pointed at the v2.50.0 predicate ----------
-test("R1-a: the Codex contract root follows --project-dir, so a session in a subdirectory is still checked", () => withDir((repo) => {
-  const sub = path.join(repo, "packages", "app"); mkdirSync(sub, { recursive: true });
-  const reason = blocks(codexStop(sub, turn(), ASK_NO_DIVIDER, { contractDir: repo, args: ["--project-dir", repo], extra: { cwd: sub } }));
-  assert.match(reason, /ASK WITHOUT A REPORT/);
-  allows(codexStop(sub, turn(), `Done.\n\n${SECTION}`, { contractDir: repo, args: ["--project-dir", repo], extra: { cwd: sub } }));
-  allows(codexStop(sub, turn(), ASK_NO_DIVIDER, { contractDir: repo, args: [], extra: { cwd: sub } }), "without --project-dir the root is the session cwd, which holds no contract");
-}));
-
-test("R1-b: (d) runs only for the vscode and cli sources; mcp, unknown and missing are silent", () => withDir((dir) => {
-  const none = ASK_NO_DIVIDER;
-  for (const source of ["mcp", "unknown", "", null, 7]) allows(codexStop(dir, turn(), none, { meta: F.sessionMeta({ source }) }), `source ${JSON.stringify(source)}`);
-  assert.match(blocks(codexStop(dir, turn(), none, { meta: F.sessionMeta({ source: "cli" }) })), /ASK WITHOUT A REPORT/, "cli is the TUI: checked");
-  assert.match(blocks(codexStop(dir, turn(), none, { meta: F.sessionMeta({ source: "vscode" }) })), /ASK WITHOUT A REPORT/);
-  allows(codexStop(dir, turn(), none, { meta: F.sessionMeta({ source: "cli", originator: "Claude Code" }) }), "the originator denies still apply");
-}));
-
-test("R1-c: every divider and report pattern is linear, in both lanes (each under 1 s)", () => {
-  const bad = [`${STARS}\nINFORMATION FOR JOSH${" ".repeat(100000)}x`, "*".repeat(100000), `*INFORMATION FOR X${"*".repeat(100000)}a`, `*INFORMATION FOR JOSH${" ".repeat(100000)}x`, `*****\n${"#".repeat(50000)} INFORMATION FOR JOSH`, `${"*".repeat(50000)}${" ".repeat(50000)}INFORMATION FOR`, `**INFORMATION FOR JOSH${" *".repeat(50000)}x`,
-    `${ONE}\nUpdate${" ".repeat(100000)}x`, `${ONE}\nUpdate 1${" ".repeat(100000)}x`, `${ONE}\n${" \t".repeat(50000)}Update 1 ·`, `${ONE}\nUpdate ${"9".repeat(100000)}`, `${ONE}\n##${" ".repeat(100000)}Needs you`, `## Needs you\n${"\t ".repeat(50000)}x\n${"**".repeat(50000)}`, `${"**ACTION NEEDED:** ".repeat(5000)}`];
-  for (const t of bad) {
-    for (const [name, fn] of [["hasOwnerDivider", () => hasOwnerDivider(t, "Josh")], ["lastDividerIndex", () => lastDividerIndex(t, "Josh")], ["hasOwnerDivider X", () => hasOwnerDivider(t, "X")], ["stopNudge", () => stopNudge(t, "Josh")], ["guard hasNeedsYouAsk", () => G.hasNeedsYouAsk(t)], ["guard hasLabel", () => G.hasLabel(t)]]) {
-      const t0 = Date.now(); fn(); assert.ok(Date.now() - t0 < 1000, `${name} on ${JSON.stringify(t.slice(0, 30))}… took ${Date.now() - t0} ms`);
-    }
-  }
-  // every accepted form still accepted
-  for (const t of [ONE, `***INFORMATION FOR JOSH***`, `   ******* INFORMATION FOR JOSH ********   `, `${STARS}\n**INFORMATION FOR JOSH:**`, `${STARS}\n## INFORMATION FOR JOSH`]) assert.equal(hasOwnerDivider(t, "Josh"), true, t);
-});
-
-test("R1-c: both hooks, spawned, finish on the hostile inputs and still exit 0", () => withDir((dir) => {
-  const hostile = `${STARS}\nINFORMATION FOR JOSH${" ".repeat(100000)}x\n**ACTION NEEDED:** x`;
-  const t0 = Date.now();
-  assert.match(blocks(claudeRun(dir, { final: hostile })), /ASK WITHOUT A REPORT/, "the padded line is no divider, and the label is an ask");
-  assert.match(blocks(codexStop(dir, turn(), hostile)), /ASK WITHOUT A REPORT/);
-  assert.ok(Date.now() - t0 < 20000);
-}));
-
-test("R1-g: a stale sibling (v2.45.0 or v2.49.0, no stopNudge) skips (d), says so on stderr, and exits 0", () => withDir((dir) => {
-  for (const [rev, label] of [["4037608a4f4a26c5ca7295785bb9016d7ed6ddf1", "v2.45.0"], ["64061e29f7475f863bae91ee859ddb46bf9ef910", "v2.49.0"]]) {
-    const old = gitShow(rev, "hooks/guard-owner-comms.mjs");
-    const h = path.join(dir, `stale-${label}`, ".codex", "hooks"); mkdirSync(h, { recursive: true });
-    writeFileSync(path.join(h, "guard-owner-comms.mjs"), old);
-    for (const f of ["sensor-stop-notice.mjs", "payload-targets.mjs"]) copyFileSync(path.join(KIT, "hooks", f), path.join(h, f));
-    const r = codexStop(dir, turn(), ASK_NO_DIVIDER, { script: path.join(h, "sensor-stop-notice.mjs") });
-    allows(r, `${label}: (d) skipped`);
-    assert.match(r.stderr, /guard-owner-comms\.mjs is stale/, label);
-    const a = blocks(codexStop(dir, [...turn(), F.delegation(T1, F.ARCHITECT)], "Done.", { script: path.join(h, "sensor-stop-notice.mjs") }));
-    assert.match(a, /STOP NOTICE OWED/, `${label}: (a) and (b) still run`);
-  }
-}));
-
-test("R1-h: the divider spelled with the name in capitals always passes (Weiß, ﬁona), and the nudge texts teach that spelling", () => {
-  for (const name of ["Weiß", "ﬁona", "Josh", "Mary Ann"]) {
-    const taught = `*******INFORMATION FOR ${name.toUpperCase()}********`;
-    assert.equal(hasOwnerDivider(taught, name), true, name);
-    assert.ok(askWithoutReportReason(name).includes(taught), `${name}: the block text teaches exactly that spelling`);
-    assert.equal(hasOwnerDivider(`${STARS}\nINFORMATION FOR ${name.toUpperCase()}`, name), true, `${name} legacy`);
-    assert.equal(stopNudge(`${taught}\n${UPD}\n\n---\n\n## Needs you\n\nx`, name), null, `${name}: a complete report passes`);
-  }
-  assert.equal(hasOwnerDivider("*******INFORMATION FOR OTHER********", "Weiß"), false);
-});
-
-// ---------- mixed versions during rollout (executed against the base hooks; see the release note) ----------
-test("mixed versions: a v2.49.0 guard passes a v2.50.0 report (it has the divider) but still nudges a waiting stop, so the global rule files are swapped last", () => withDir((dir) => {
+test("mixed versions: the v2.49.0 guard still forces a divider on every stop, so the Owner's global rule files are swapped last", () => withDir((dir) => {
   const old = gitShow("64061e29f7475f863bae91ee859ddb46bf9ef910", "hooks/guard-owner-comms.mjs");
   const h = path.join(dir, "old"); mkdirSync(h, { recursive: true });
   writeFileSync(path.join(h, "guard-owner-comms.mjs"), old);
   const run = (final) => { armed(dir); const file = path.join(dir, "t.jsonl"); writeFileSync(file, [{ type: "user", message: { role: "user", content: "please build it and tell me when it is finished, in full detail" } }, { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: final }] } }].map((e) => JSON.stringify(e)).join("\n") + "\n");
     return spawn(path.join(h, "guard-owner-comms.mjs"), { session_id: "s", transcript_path: file, cwd: dir, hook_event_name: "Stop", stop_hook_active: false, last_assistant_message: final }, { CLAUDE_PROJECT_DIR: dir }, dir); };
   allows(run(SECTION), "a v2.50.0 report has the divider, so the v2.49.0 hook passes it");
-  assert.match(blocks(run("Working.")), /OWNER DIVIDER MISSING/, "the v2.49.0 hook still nudges a waiting stop: the Owner side must swap the global rule last");
+  assert.match(blocks(run("Working.")), /OWNER DIVIDER MISSING/);
+  allows(claudeRun(dir, { final: "Working." }), "the v2.50.0 hook passes the same waiting stop");
 }));
-
-
-// ====================================================================================================================
-// v2.50.0 round 2 (R1-R4): fence-aware report boundary, the payload's final message, detectors, linear fence stripping.
-// ====================================================================================================================
-const OPENER_BLOCK = ["```", ONE, "Update <n> · <time> · everything since your message at <time>.", "```"];
-const QUOTED = report(["1. **NEW** **ACTION NEEDED:** paste the new opener into your rules file.", "", ...OPENER_BLOCK]);
-
-test("R1: a complete report that quotes the opener in a paste block passes in both lanes; a wholly fenced report passes; a missing Update line still nudges", () => withDir((dir) => {
-  assert.equal(hasOwnerDivider(QUOTED, "Josh"), true);
-  assert.ok(lastDividerIndex(QUOTED, "Josh") > QUOTED.split("\n").indexOf("```"), "precondition: lastDividerIndex lands INSIDE the fence (the old boundary)");
-  assert.equal(stopNudge(QUOTED, "Josh"), null, "the quoted opener does not hide the real report");
-  allows(claudeRun(dir, { final: QUOTED }), "Claude lane");
-  allows(codexStop(dir, turn(), QUOTED), "Codex lane");
-  // a fenced quote placed BEFORE the real divider
-  const before = [...OPENER_BLOCK, "", report(["**Nothing needed from you.**"])].join("\n");
-  assert.equal(stopNudge(before, "Josh"), null);
-  allows(claudeRun(dir, { final: before })); allows(codexStop(dir, turn(), before));
-  // the whole report inside one fence (every divider is fenced): the fallback keeps it passing
-  const whole = ["```", report(["**Nothing needed from you.**"]), "```"].join("\n");
-  assert.equal(stopNudge(whole, "Josh"), null);
-  allows(claudeRun(dir, { final: whole })); allows(codexStop(dir, turn(), whole));
-  // a fenced divider quote AND a missing Update line: still nudged, in both lanes; a quoted FILLED Update line cannot stand in for the real one
-  const noUpd = report(["1. **NEW** **ACTION NEEDED:** paste this.", "", ...OPENER_BLOCK], [ONE]);
-  assert.match(stopNudge(noUpd, "Josh") ?? "", /REPORT INCOMPLETE.*lacks its `Update/);
-  assert.match(blocks(claudeRun(dir, { final: noUpd })), /REPORT INCOMPLETE/);
-  assert.match(blocks(codexStop(dir, turn(), noUpd)), /REPORT INCOMPLETE/);
-  const filled = report(["1. **NEW** **ACTION NEEDED:** paste this.", "", "```", ONE, "Update 1 · 9:00 AM · everything since your message at 8:00 AM.", "```"], [ONE]);
-  assert.match(stopNudge(filled, "Josh") ?? "", /lacks its `Update/, "an Update line inside a fence is not the report's");
-  // and a missing Needs-you heading with a quote present
-  assert.match(stopNudge(`${ONE}\n${UPD}\n\n${RECAP[0]}\n\n${OPENER_BLOCK.join("\n")}`, "Josh") ?? "", /lacks its `## Needs you`/);
-}));
-
-test("R2: the payload's last_assistant_message IS the final message; the nudge runs before and without the transcript", () => withDir((dir) => {
-  const user = { type: "user", message: { role: "user", content: "please build the check and tell me when you are finished with it, in full" } };
-  const pre = { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Let me check the config and report back." }] } };
-  const tool = { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "ls" } }] } };
-  const result = { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } };
-  // (a) an EMPTY final after a tool call must not read an earlier preamble as the final: a waiting stop passes
-  allows(claudeRun(dir, { final: "", rows: [user, pre, tool, result] }), "empty final + earlier preamble in the transcript");
-  allows(claudeRun(dir, { final: "Working.", rows: [user, pre, tool, result] }), "Working. + earlier preamble");
-  // (b) a labeled ask in the payload and a transcript holding only tool rows: the report nudge still runs
-  assert.match(blocks(claudeRun(dir, { final: ASK_NO_DIVIDER, rows: [user, tool, result] })), /ASK WITHOUT A REPORT/);
-  assert.match(blocks(claudeRun(dir, { final: ASK_NO_DIVIDER, rows: [] })), /ASK WITHOUT A REPORT/, "an empty transcript");
-  // …and with no transcript_path at all
-  assert.match(blocks(claudeRun(dir, { final: ASK_NO_DIVIDER, payload: { transcript_path: undefined } })), /ASK WITHOUT A REPORT/);
-  allows(claudeRun(dir, { final: "Working.", payload: { transcript_path: undefined } }), "no transcript_path, a waiting final");
-  allows(claudeRun(dir, { final: SECTION, payload: { transcript_path: undefined } }), "no transcript_path, a complete report");
-  // the payload's final feeds the narration and size checks even when the transcript's own last text differs
-  const done = { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Done." }] } };
-  assert.match(blocks(claudeRun(dir, { final: "Let me check the config and report back.", rows: [user, done] })), /narrates the work/, "narration is read from the payload");
-  const short = { type: "user", message: { role: "user", content: "ready to ship?" } };
-  assert.match(blocks(claudeRun(dir, { final: "word ".repeat(400), rows: [short, done] })), /SIZE MISMATCH/, "size is read from the payload");
-  // a legacy transcript-only payload (no last_assistant_message) still gets the rule-1 checks, and no report nudge
-  assert.match(blocks(claudeRun(dir, { final: "Let me check the config and report back.", payload: { last_assistant_message: undefined } })), /narrates the work/);
-  allows(claudeRun(dir, { final: ASK_NO_DIVIDER, payload: { last_assistant_message: undefined } }), "no payload final: the nudge cannot run");
-  // the truthy stop_hook_active rule is unchanged
-  allows(claudeRun(dir, { final: ASK_NO_DIVIDER, payload: { stop_hook_active: true, transcript_path: undefined } }));
-  // the dormant contract still allows before anything else
-  withDir((bare) => allows(claudeRun(bare, { final: ASK_NO_DIVIDER, contract: false, payload: { transcript_path: undefined } }), "no contract: dormant"));
-}));
-
-test("R3: hasLabel skips fenced lines and accepts a leading NEW / open since tag; a quoted label is no ask in either lane", () => withDir((dir) => {
-  for (const f of [G.hasLabel, hasLabel]) {
-    assert.equal(f("```\n**ACTION NEEDED:** x\n```"), false, "fenced label");
-    assert.equal(f("~~~\n**AUTHORIZATION NEEDED:** x\n~~~"), false, "tilde-fenced label");
-    assert.equal(f("```\nx\n```\n**ACTION NEEDED:** y"), true, "a label after a closed fence");
-    assert.equal(f("1. **NEW** **ACTION NEEDED:** run x"), true);
-    assert.equal(f("**open since 9:05 pm** **AUTHORIZATION NEEDED:** push"), true);
-    assert.equal(f("- **NEW** **QUESTION:** old form, tagged"), true);
-    assert.equal(f("**NEW** nothing else"), false);
-    assert.equal(f("**NEW** of **ACTION NEEDED:** mid-line"), false);
-  }
-  const fencedLabel = "Working. For reference the rule reads:\n\n```\n**ACTION NEEDED:** opens a step they must take themselves.\n```";
-  assert.equal(stopNudge(fencedLabel, "Josh"), null);
-  allows(claudeRun(dir, { final: fencedLabel }), "Claude: a quoted label in a waiting stop");
-  allows(codexStop(dir, turn(), fencedLabel), "Codex: a quoted label in a waiting stop");
-  // Codex (b): a fenced label does not clear an unanswered async ask
-  const nothingPlusQuote = report(["**Nothing needed from you.**", "", "```", "**ACTION NEEDED:** quoted", "```"]);
-  assert.match(blocks(codexStop(dir, asked(), nothingPlusQuote)), /request_user_input_async/);
-  // a tagged label with no Needs-you heading is still an ask without a report
-  assert.match(stopNudge("1. **NEW** **ACTION NEEDED:** run x", "Josh") ?? "", /ASK WITHOUT A REPORT/);
-}));
-
-test("R3: a bold question that wraps across source lines is an ask; the paragraph is bounded; a statement is not", () => withDir((dir) => {
-  const ask = (s) => `## Needs you\n\n${s}\n`;
-  for (const f of [G.hasNeedsYouAsk, hasNeedsYouAsk]) {
-    assert.equal(f(ask("1. **NEW** **Should I merge\n   it?** Reply `1 yes`.")), true, "wrapped, tagged");
-    assert.equal(f(ask("1. **Should I merge\n   it?** Reply `1 yes`.")), true, "wrapped, untagged");
-    assert.equal(f(ask("1. **NEW** **Should I merge\n   the whole\n   thing now?** Reply.")), true, "wrapped over three lines");
-    assert.equal(f(ask("1. **NEW** **Nothing to decide\n   here** all fine.")), false, "a wrapped statement");
-    assert.equal(f(ask("1. **Status\n\n   it?**")), false, "a blank line ends the paragraph");
-    assert.equal(f(ask("1. **Done\n2. it?**")), false, "the next list marker ends the paragraph");
-    assert.equal(f(ask("1. **Done\n```\nit?** x\n```")), false, "a fence ends the paragraph");
-    assert.equal(f(ask(`1. **Should I merge\n${"x\n".repeat(10)}it?** y`)), false, "the paragraph is bounded");
-    assert.equal(f(ask("**Nothing needed from you.**\n**Ship it?**")), true, "a second line that opens with bold is its own ask");
-    assert.equal(f("## Needs you\n\n1. **NEW** **Should I merge\n---\nit?**"), false, "a section end ends the paragraph");
-  }
-  const wrapped = report(["1. **NEW** **Should I merge", "   it?** Reply `1 yes`. I recommend yes."]);
-  assert.equal(stopNudge(wrapped, "Josh"), null);
-  allows(codexStop(dir, asked(), wrapped), "(b): a wrapped ask clears it inside a complete report");
-  assert.match(stopNudge("## Needs you\n\n1. **NEW** **Should I merge\n   it?** Reply.", "Josh") ?? "", /ASK WITHOUT A REPORT/, "no divider: a wrapped ask is an ask");
-}));
-
-test("R3: the parity corpus carries every new shape (both polarities) and the two copies agree", () => {
-  const more = [
-    "```\n**ACTION NEEDED:** x\n```", "~~~\n**AUTHORIZATION NEEDED:** x\n~~~", "```\nx\n```\n**ACTION NEEDED:** y", "1. **NEW** **ACTION NEEDED:** run x", "**open since 9:05 pm** **AUTHORIZATION NEEDED:** push",
-    "- **NEW** **QUESTION:** old", "**NEW** nothing else", "**NEW** of **ACTION NEEDED:** mid-line", "## Needs you\n\n1. **NEW** **Should I merge\n   it?** Reply `1 yes`.", "## Needs you\n\n1. **Should I merge\n   it?** Reply.",
-    "## Needs you\n\n1. **NEW** **Nothing to decide\n   here** fine.", "## Needs you\n\n1. **Status\n\n   it?**", "## Needs you\n\n1. **Done\n2. it?**", "## Needs you\n\n1. **Done\n```\nit?** x\n```", "## Needs you\n\n**Nothing needed from you.**\n**Ship it?**",
-    `## Needs you\n\n1. **Should I merge\n${"x\n".repeat(10)}it?** y`, "## Needs you\n\n1. **NEW** **Should I merge\n---\nit?**", QUOTED, "**QUESTION** of scope settled; tests pass.",
-  ];
-  for (const t of more) {
-    assert.equal(G.hasLabel(t), hasLabel(t), `hasLabel ${JSON.stringify(t.slice(0, 60))}`);
-    assert.equal(G.hasNeedsYouAsk(t), hasNeedsYouAsk(t), `hasNeedsYouAsk ${JSON.stringify(t.slice(0, 60))}`);
-  }
-  assert.ok(more.some((t) => G.hasLabel(t)) && more.some((t) => !G.hasLabel(t)));
-  assert.ok(more.some((t) => G.hasNeedsYouAsk(t)) && more.some((t) => !G.hasNeedsYouAsk(t)));
-  const pat = (file, name) => readFileSync(file, "utf8").split("\n").find((l) => l.startsWith(`const ${name} = `));
-  for (const name of ["LABEL_LINE", "FENCE", "NEEDS_HEADING", "SECTION_END", "ASK_OPEN", "ASK_TAG", "ASK_LABEL", "LIST_MARKER"]) assert.equal(pat(GUARD, name), pat(SENSOR, name), name);
-  const body = (file) => { const s = readFileSync(file, "utf8"); const a = s.indexOf("export function hasNeedsYouAsk"); return s.slice(a, s.indexOf("\n}\n", a)); };
-  assert.equal(body(GUARD), body(SENSOR), "the two hasNeedsYouAsk bodies are the same text");
-  const lab = (file) => { const s = readFileSync(file, "utf8"); const a = s.indexOf("function labelIn"); return s.slice(a, s.indexOf("\n}\n", a)); };
-  assert.equal(lab(GUARD), lab(SENSOR), "the two labelIn bodies are the same text");
-});
 
 // ---------- R4: linear fence stripping ----------
 const oldStrip = (s) => s
@@ -717,3 +291,12 @@ test("R4: hostile finals run in linear time at process level in both lanes (each
   }
   for (const s of ["```x\n".repeat(2000), "~~~x\n".repeat(2000), "```x\n~~~y\n".repeat(1000)]) assert.equal(stripFences(s), oldStrip(s), "a smaller hostile input still matches the old result");
 }));
+
+test("the divider predicate is linear on hostile input (each under 1 s) and every accepted form is still accepted", () => {
+  const bad = [`${STARS}\nINFORMATION FOR JOSH${" ".repeat(100000)}x`, "*".repeat(100000), `*INFORMATION FOR X${"*".repeat(100000)}a`, `*INFORMATION FOR JOSH${" ".repeat(100000)}x`, `*****\n${"#".repeat(50000)} INFORMATION FOR JOSH`, `${"*".repeat(50000)}${" ".repeat(50000)}INFORMATION FOR`, `**INFORMATION FOR JOSH${" *".repeat(50000)}x`];
+  for (const t of bad) for (const [name, fn] of [["hasOwnerDivider", () => hasOwnerDivider(t, "Josh")], ["lastDividerIndex", () => lastDividerIndex(t, "Josh")]]) {
+    const t0 = Date.now(); fn(); assert.ok(Date.now() - t0 < 1000, `${name} on ${JSON.stringify(t.slice(0, 30))}… took ${Date.now() - t0} ms`);
+  }
+  for (const t of [ONE, `***INFORMATION FOR JOSH***`, `   ******* INFORMATION FOR JOSH ********   `, `${STARS}\n**INFORMATION FOR JOSH:**`, `${STARS}\n## INFORMATION FOR JOSH`]) assert.equal(hasOwnerDivider(t, "Josh"), true, t);
+  for (const name of ["Weiß", "ﬁona", "Josh", "Mary Ann"]) assert.equal(hasOwnerDivider(`*******INFORMATION FOR ${name.toUpperCase()}********`, name), true, name);
+});

@@ -33,8 +33,8 @@ test("rule 1, rule 8 and the header agree with rule 10 on a short answer, a quie
   assert.match(t, /A yes\/no question gets a line or two as its answer, never an inventory: that is the length of the answer in the report's first bullet \(rule 10\)\./);
   assert.doesNotMatch(t, /a line or two and a stop/);
   assert.doesNotMatch(t, /A turn with nothing new is the divider and one line/, "v2.50.0: a turn with nothing new writes no report");
-  assert.match(t.replace(/ > /g, " "), /in Codex, after an unanswered async ask, trigger \(b\) passes on a rule-8 label anywhere in the message or a bold question under `## Needs you`/);
-  assert.match(flat("PORTABILITY.md"), /after an unanswered async ask it clears on a rule-8 label or a bold question under `## Needs you`/);
+  assert.match(t.replace(/ > /g, " "), /ask made through the async question tool also reached a report: its final holds the divider line or a `## Needs you` heading \(b\)/);
+  assert.match(flat("PORTABILITY.md"), /after an unanswered `request_user_input_async` ask the final must hold a divider line \(name-agnostic\) or a `## Needs you` heading anywhere in its text/);
   for (const f of ["templates/CLAUDE.md.tmpl", "templates/AGENTS.md.tmpl"]) {
     assert.match(flat(f), /a heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 10\./, f);
     assert.doesNotMatch(flat(f), /heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 8/, f);
@@ -60,7 +60,7 @@ test("rule 8 is the ask rule: what v2.49.0 introduced and v2.50.0 kept (the perm
   ]) assert.ok(r8.includes(phrase), phrase);
   for (const gone of ["**QUESTION:**", "**RECOMMENDATION:**", "**DECISION NEEDED:**", "KIT GAP-ACTION NEEDED", "Re-list an open ask only when something changed", "&lt;"]) assert.ok(!t.includes(gone), `retired: ${gone}`);
   assert.match(t, /The answer still leads, in the report's first bullet; rule 10 lays out the message\./);
-  assert.match(t.replace(/ > /g, " "), /No runtime sensor evaluates a message against rule 9, or against rule 10 beyond the presence of the report's divider, `Update` line and `## Needs you` and one more read:/);
+  assert.match(t.replace(/ > /g, " "), /\*\*Rules 1 and 10 bind on the agent, not the hook:\*\* no hook checks a report's `Update` line/);
 });
 
 test("the portable skills point at rules 8 and 10 and restate neither", () => {
@@ -74,19 +74,6 @@ test("the portable skills point at rules 8 and 10 and restate neither", () => {
   }
 });
 
-test("the hook message text teaches the report of v2.50.0 and no hook text tells an agent to end with an ask or the divider section", async () => {
-  const g = await import("../hooks/guard-owner-comms.mjs");
-  for (const r of [g.askWithoutReportReason("Josh"), g.incompleteReportReason("Josh", ["x"])]) {
-    assert.match(r, /laid out as rule 10 says|\(rule 10\) opens with the divider/);
-    assert.doesNotMatch(r, /ENDS with|END with|What happened|What I need from you|DECISION NEEDED/);
-  }
-  assert.equal(typeof g.dividerReason, "undefined", "the v2.49.0 divider-on-every-final text is gone");
-  const s = read("hooks/sensor-stop-notice.mjs");
-  assert.doesNotMatch(s, /END the message with it|and END the message|clears only when a line|The message ends with its Compliance check/);
-  // No logic change to the label pattern: it still accepts the older labels.
-  assert.match(s, /\(\?:AUTHORIZATION NEEDED\|DECISION NEEDED\|KIT GAP-ACTION NEEDED\|ACTION NEEDED\|QUESTION\)\\b\/;/);   // v2.50.0: per-line now (fence-aware), so no /m flag
-});
-
 test("lane-declare says whose declaration the guard reads, within its budget", () => {
   const b = flat("skills/lane-declare/SKILL.md");
   assert.match(b, /reads `\.claude\/task-lane\.json` of the checkout that \*\*OWNS\*\* each target\. From any project dir, a write into a `git worktree` of this repo needs THAT worktree's and is ledgered there\./);
@@ -96,8 +83,8 @@ test("lane-declare says whose declaration the guard reads, within its budget", (
   assert.match(b, /no ledger row/);
   assert.ok(words("skills/lane-declare/SKILL.md") <= 350);
   assert.match(b, /`T3` is accepted mechanically; proving its lineage is doctrine\. A missing or invalid tier blocks: `malformed` for `in-thread`, `exempt-tier-missing` for `exempt`\./);
-  assert.match(flat("skills/humanize/BULLET.md"), /1\. the one-sentence answer, first line of the message \(rule 1\);/, "the six-item list names no bullet: the lone-bullet exception is stated once");
-  assert.equal((flat("skills/humanize/BULLET.md").match(/first (?:recap )?bullet/g) || []).length, 1, "stated once");
+  assert.match(flat("skills/humanize/BULLET.md"), /1\. the one-sentence answer: the report's first bullet \(rule 10\), else the first line \(rule 1\);/, "the six-item list names no bullet: the lone-bullet exception is stated once");
+  assert.equal((flat("skills/humanize/BULLET.md").match(/first bullet IS/g) || []).length, 1, "the lone-bullet exception is stated once");
   assert.match(flat("skills/humanize/BULLET.md"), /in the rule 10 report \(`core\/OWNER_COMMS\.md`\) the first bullet IS that answer sentence, even alone\./);
   assert.match(flat("skill-shims/claude/lane-declare.md"), /in each checkout you write or commit in/);
   assert.doesNotMatch(flat("skill-shims/claude/lane-declare.md"), /both places it is read/);
