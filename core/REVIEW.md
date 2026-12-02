@@ -68,7 +68,7 @@ Astra. Never wait for reset, re-ask Owner, relax version/size/slice/tool/identit
 or bypass host denial; substantive `NO-GO` is not unavailability. Free input is the actual change plus
 contract mechanisms, criteria and invariants, with no findings, verdicts, rationale, advocacy or
 narration; a later folded pass may receive history. Receipt: failed route; requested/actual seat and
-family; concrete model/effort; artifact identity; pass type; packet scope; known pre-load; verdict;
+family; concrete model/effort (Claude: requested, never self-reported); artifact identity; pass type; packet scope; known pre-load; verdict;
 and decorrelation level. Astra on a Codex build is **same-family-only**, never cross-family/full
 diversity. A valid fallback discharges the seat: do not duplicate a running/completed seat or repeat it
 when Claude returns; use Claude for the next appropriate unstarted seat. Existing push/deploy/live,

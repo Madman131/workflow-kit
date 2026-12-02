@@ -2,6 +2,7 @@
 name: frontier-consult
 description: The frontier consult seat — judges ONE distilled decision question from a self-contained packet. Holds no tools, so it cannot REACH beyond the packet; the harness may still PRE-LOAD context into it, making packet-only a bounded REACH and never a proven INPUT SET. Invoke only via the frontier-review skill, which spends the changeset's single frontier firing.
 model: claude-fable-5-2
+effort: xhigh
 tools: []
 ---
 

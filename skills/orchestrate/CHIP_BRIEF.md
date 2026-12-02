@@ -22,7 +22,7 @@ memory of the program**. Everything it needs is in the brief or the referenced r
 4. **Scope** — what ships, user-visible done, its proof, and what does NOT. Name artifacts.
 5. **Process** — ordered rungs and pre-decided skips. **Every brief names the Builder's model and
    effort; every same-family seat runs at or above that model** (`core/REVIEW.md` peer tier), **reporting expected and observed
-   model+effort and any mismatch rather than silently substituting.** **Gating budget:** the brief precommits seats, maximum rounds and the STAKES
+   model+effort and any mismatch rather than silently substituting.** (Claude: requested, never self-reported.) **Gating budget:** the brief precommits seats, maximum rounds and the STAKES
    (what a wrong ship costs; live or irreversible state touched); stakes size the budget above the tier floor, never below. Past 2× the planned rounds or seat-runs, whichever first, the PM stops
    and the Principal decides, never another repair round, answering in order, recording each: (1) RULE #1: an accepted finding with named harm left?
    No ⇒ finish. (2) Root cause: one design cause ⇒ reset that part. (3) KISS: cause deletable or simpler ⇒ simplify. (4) Zoom Out: failing piece

@@ -16,7 +16,7 @@ Owner = **{{OWNER}}** · PM = **{{PM_MODEL_ID}}** at **{{PM_EFFORT}}** · Builde
 **{{ASTRA_CONSULT_EFFORT}}** · Cold reviewer = **blind {{COLD_PANEL_MODEL}} panel** (fresh context)
 · Cross-family lens = **{{CROSS_FAMILY_LENS}}** · External gate = **{{EXTERNAL_GATE}}** · Artifact store =
 `docs/journal/`. Before each handoff, verify the configured runtime model and effort; friendly role
-names are not evidence, and unavailable configured seats are reported, never silently substituted.
+names are not evidence, and unavailable configured seats are reported, never silently substituted. A Claude seat's effort is what was requested, never its own word for it (log `requested: <value> via <agent file | Agent parameter | CLI --effort flag>`; its own word is `reported:`, never the effort; `core/GATES.md` § Model · effort matrix).
 
 ## Required-review availability binding
 For a seat concretely bound to **Claude**, on capacity/outage/unsupported supported-runtime failure,

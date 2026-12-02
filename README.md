@@ -1,4 +1,4 @@
-# workflow-kit — v2.50.0
+# workflow-kit — v2.51.0
 
 ## How to start a build
 
@@ -11,6 +11,14 @@
 3. **Either lane works.** Claude Code and Codex run both routes. A **mixed pair** (Architect in one
    harness, PM in the other) has no shared messaging tool, so it runs **file-only**: the durable program
    record carries directions and consults.
+
+## What's new in v2.51.0 — a Claude seat's effort is proven from the request, not from the seat
+
+- **Measured from outside the seat.** `scripts/probe-seat-effort.mjs` points `claude -p` at a local mock of the Messages API (redirected to loopback with a dummy key, so no tokens; other outgoing connections are not blocked) and reads the effort off each seat's own request. Claude Code 2.1.312: an agent file's `effort:` is requested as written, the Agent tool's `effort` parameter overrides it, and a seat with neither inherits the spawning session's effort. Receipt: `docs/SEAT_EFFORT_PROBE.md`. Rerun it after a Claude Code upgrade.
+- **The seat files now bind it.** `agents/cold-reviewer.md` has `effort: high` and `agents/frontier-consult.md` has `effort: xhigh`, the workhorse and frontier cells of `core/GATES.md` § Model · effort matrix (that section's "Standing effort is `high`" line settles the DEFAULT-LOW wording). A brief that seats an ad-hoc Claude seat passes `effort` on the Agent call.
+- **Gate records stop logging a seat's word for its effort.** `core/GATES.md`, `core/REVIEW.md`, the BINDINGS template and the two orchestrate lines that said "observed effort" now say: log `requested: <value> via <agent file | Agent parameter | CLI --effort flag>`, and anything the seat says about itself as `reported:`, never as the effort. Not proven: that the API serves the request, or that a host other than the CLI sends it; log those as "requested, host not probed".
+- **Adopters.** Byte-copy the two seat files into `.claude/agents/` and the doctrine files that are kit-identical copies; hand-insert the new sentences where a file is adapted. The probe and its receipt stay in the kit (the probe reads the kit's `agents/`). No `init` change and no hook change.
+- **Mixed versions, one more row.** An OLD (v2.49.0) guard also blocks a long, correct v2.50.0 report on size when the question was short (executed: 744 words answering "status?" is blocked with SIZE MISMATCH; the v2.50.0 guard passes it). Another reason the hooks go in before the Owner's global rule files are swapped.
 
 ## What's new in v2.50.0 — the Owner reads one report when a thread stops, and "mpd" is defined
 
@@ -27,6 +35,7 @@
   |---|---|---|---|---|
   | complete v2.50.0 report | pass | pass | pass | pass |
   | "Working." | block, "OWNER DIVIDER MISSING" | pass | block | pass |
+  | long complete v2.50.0 report answering a short question | block, "SIZE MISMATCH" | pass | pass | pass |
   | ask with no report | block, "OWNER DIVIDER MISSING" | pass | block | pass |
   | report with no `Update` line, or with no `## Needs you` | pass | pass | pass | pass |
   The sensor columns are for a turn with no async ask, after an earlier labeled ask with no Owner message since (the old trigger (c) case). After an unanswered `request_user_input_async` ask in the same turn, a final with neither a divider line nor a `## Needs you` heading is blocked once by both versions, and a final that has the divider but no `## Needs you` heading or `Update` line is blocked by v2.49.0 and passed by v2.50.0.

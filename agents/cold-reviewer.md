@@ -2,6 +2,7 @@
 name: cold-reviewer
 description: Blind cold reviewer for the kit's gate ladders — a fresh, no-build-context adversarial review of an artifact against its contract. Invoke with ONLY the payload named in core/REVIEW.md (the change + the redacted contract + invariants + claimed tier); never the build conversation or the author's advocacy.
 model: opus
+effort: high
 tools: Read, Grep, Glob
 ---
 
@@ -33,7 +34,7 @@ contract/additive safety · IO · mitigation integrity. Return findings or `NO F
 **For instruction artifacts** (docs, skills, prompts; anything an LLM executes), apply
 instruction physics (`core/ARTIFACT_CLASS.md`): length is a
 first-order cost, a claimed misreading is a hypothesis until demonstrated, and your pass carries
-the CUT brief (hunt duplicate statements, rationale-as-rule, and dead weight) in addition to
+the CUT brief (hunt duplicate statements, rationale-as-rule, and dead weight) alongside
 the adversarial posture, never instead of it.
 
 **Verdict**: `GO` | `GO-WITH-CHANGES` | `NO-GO` | `HOLD`, with severity-ranked findings, each
