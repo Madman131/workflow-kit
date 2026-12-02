@@ -40,7 +40,7 @@
 //     Codex Desktop:                                                           originator "Codex Desktop" or "codex_work_desktop", source "vscode", thread_source "user"
 //   A Codex subagent's session_meta is UNOBSERVED; an unobserved thread_source fails toward silence (see (d)).
 //
-// THE FOUR CHECKS (one block, reasons combined; (a)-(c) are the original three):
+// THE CHECKS: (a), (b) and (d) run; (c), the "earlier ask stays last" check, is RETIRED in v2.50.0 (see below). One block, reasons combined:
 //   (a) a delegation ARRIVED IN THIS TURN (an earlier turn's, or an Owner-initiated turn with none, never counts), it is
 //       not a notice, and this turn sent nothing to its thread. A notice owes no reply: an <input> that, trimmed, opens
 //       with `STOP:` or `STATUS:` (ping-pong breaker, D-108/D-109); `CONSULT:`, `RULING NEEDED:` and directives still owe
@@ -49,27 +49,24 @@
 //       reply from a thread the PM itself messaged also names that thread.
 //   (b) this turn has a request_user_input_async call with no recorded ANSWER (the observed output is only the
 //       acknowledgement; ANY Owner message after the call answers it, a question reply included) and the final message
-//       carries a rule-8 label NOWHERE (trigger (c) is stricter: the label must END the message). Since v2.49.0 (D-379) a bold question
-//       (bold text holding a `?`) under a `## Needs you` section also clears it (`hasNeedsYouAsk`), because rule 8 gives a plain ask no label;
-//       a section with no such line (only "Nothing needed", "None", a status line), a question only inside a code fence, or no section and
-//       no label, still blocks.
-//   (c) an earlier final message carried a labeled Owner ask, no Owner message has come since, and this final message does
-//       not END with a rule-8 label that carries text (its last paragraph holds no label line with text after it; a bare
-//       label does not count). A relayed Owner answer is NOT recognised (deferred until a Codex relay rollout is observed).
-//       UNOBSERVED: how a scheduled heartbeat arrives; if one arrives as a plain user message it reads as an Owner message and
-//       (c) stays silent for it.
-//
-//   (c) (v2.46.0, D-267) now applies ONLY to a final with NO divider: a final WITH one (the Owner's own, once a contract loads; else any name) is
-//       governed by rule 10, which lays the whole message out (since v2.49.0 the asks sit under `## Needs you` and the message ends with its
-//       Compliance check, so a correct final never "ends with a label"). The label forms below are the OLD and the new ones: a numbered ask (`1. **DECISION NEEDED:** …`,
-//       `2) **ACTION NEEDED:** …`, `**1) DECISION NEEDED:**`) counts as a label line. When (d) blocks in the same stop, (c)'s reason is dropped;
-//       (a) and (b) still combine with (d). (b) is unchanged: an async ask made this turn is a NEW ask.
-//   (d) (v2.46.0, rule 10) the final message of an OWNER-FACING session has no `INFORMATION FOR <Owner>` divider. It runs only when: its own off
-//       switch is unset; the transcript's first session_meta was found (the 64 MB tail read can drop it: silence); `source` is "vscode" or "cli"
-//       (never exec, mcp or unknown); `originator` is neither "codex_exec" (a headless seat: `-o` keeps the LAST message, so a block would replace the verdict) nor
-//       "Claude Code" (the plugin's last message returns to a Claude session, never to the Owner); `thread_source` is absent or "user" (a spawned
-//       thread is unobserved and fails toward silence). The predicate and the Owner's name come from the sibling guard-owner-comms.mjs, loaded
-//       dynamically: a missing sibling skips (d) only. No Owner contract in `cwd` (dormant) also skips it.
+//       carries a rule-8 label NOWHERE. Since v2.49.0 (D-379) a bold question (bold text holding a `?`) under a `## Needs you`
+//       section also clears it (`hasNeedsYouAsk`), because rule 8 gives a plain ask no label; a section with no such line (only
+//       "Nothing needed", "None", a status line), a question only inside a code fence, or no section and no label, still blocks.
+//       Unchanged by v2.50.0 except its text. When a label clears (b) but the final has no divider, (d) still blocks: an ask is
+//       never accepted outside a report.
+//   (c) RETIRED (v2.50.0). It blocked a "Working."-style final after an earlier labeled ask with no Owner message since. Under
+//       rule 10 of v2.50.0 that is exactly the waiting stop that must pass (the checklist ends in "Waiting on you: <what for>"
+//       and the last report still stands), so the check would now nudge the behaviour the rule asks for. Its logic, reason text
+//       and the filter in `main` are gone, not dormant.
+//   (d) (v2.50.0, rule 10) the final message of an OWNER-FACING session is an ask without a report, or a report without its `Update`
+//       line or `## Needs you`. The predicate is `stopNudge(text, ownerName)` from the sibling guard-owner-comms.mjs (which also says what
+//       passes: a stop that only waits, a complete report). It runs only when: its own off switch is unset; the transcript's first
+//       session_meta was found (the 64 MB tail read can drop it: silence); `source` is "vscode" or "cli" (never exec, mcp or unknown);
+//       `originator` is neither "codex_exec" (a headless seat: `-o` keeps the LAST message, so a block would replace the verdict) nor
+//       "Claude Code" (the plugin's last message returns to a Claude session, never to the Owner); `thread_source` is absent or "user"
+//       (a spawned thread is unobserved and fails toward silence). The sibling is loaded dynamically: a missing sibling skips (d) only,
+//       and a sibling without `stopNudge` (a v2.49.0 or older copy) is STALE: (d) is skipped with a stderr warning. No Owner contract
+//       in the project root (dormant) also skips it. Before v2.50.0 (d) was the v2.46.0 divider check.
 //
 // OFF SWITCHES: WORKFLOW_KIT_STOP_NOTICE_SENSOR="false" (all of this file) and WORKFLOW_KIT_OWNER_DIVIDER="false" (check (d) only); explicit string compares.
 
@@ -84,6 +81,8 @@ const MAX_BYTES = 64 * 1024 * 1024;   // a real day-long PM rollout is ~15 MB; a
 // pattern still accepts the older rule-8 labels too (unchanged), so a transcript from before v2.49.0 reads as it did. AUTHORIZATION NEEDED
 // carries no colon in its old form. KIT GAP-ACTION NEEDED (v2.41.0) was the label for a defect in the installed kit; a kit gap is now an ACTION NEEDED ask.
 // v2.46.0: a numbered ask also opens one: an ordered marker before the bold (`1. **…`, `2) **…`) or a number inside it (`**1) …`).
+// DUPLICATED in guard-owner-comms.mjs (`hasLabel`, `hasNeedsYouAsk`), because this file must not import that one statically; tests/owner-divider.test.mjs
+// runs both copies on a corpus and fails if they disagree.
 const LABEL_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\*\*[ \t]*(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|DECISION NEEDED|KIT GAP-ACTION NEEDED|ACTION NEEDED|QUESTION)\b/m;
 
 export const hasLabel = (text) => typeof text === "string" && LABEL_LINE.test(text);
@@ -115,50 +114,6 @@ export function hasNeedsYouAsk(text) {
   }
   return found;
 }
-// The final must END with a label that CARRIES TEXT (v2.42.0): a bare label line ("**ACTION NEEDED:**" and nothing after it in the
-// last paragraph) names no action and does not count. The text is whatever follows the label token, up to the next label line or the end
-// of the last paragraph, and it must hold a letter or digit.
-// A divider, name-agnostic here: the one-line form (asterisks, `INFORMATION FOR <anything>`, asterisks) or the legacy two-line form (an
-// asterisks-only line, 3 or more, then as the next non-blank line `INFORMATION FOR <anything>`; accepted in v2.46.0 only).
-const ASTERISK_LINE = /^[ \t]*\*{3,}[ \t]*$/;
-const INFO_HEAD = /^(?:#{1,6}[ \t]+)?(?:[*_]{1,3}[ \t]*)?INFORMATION[ \t]+FOR[ \t]+\S/i;   // every pattern here is linear: no stacked whitespace runs, no lazy tails
-const ONE_LINE_MID = /^INFORMATION[ \t]+FOR[ \t]+\S/i;
-// The index of the LAST divider line, name-agnostic (used only when no Owner contract loads), or -1.
-function agnosticLastDivider(lines) {
-  let at = -1;
-  for (let i = 0; i < lines.length; i++) {
-    const t = lines[i].trim();
-    if (t.length > 8 && t[0] === "*" && t[t.length - 1] === "*") {
-      let x = 0, y = t.length;
-      while (x < y && t[x] === "*") x++;
-      while (y > x && t[y - 1] === "*") y--;
-      if (ONE_LINE_MID.test(t.slice(x, y).trim())) { at = i; continue; }
-    }
-    if (!ASTERISK_LINE.test(lines[i])) continue;
-    let j = i + 1;
-    while (j < lines.length && !lines[j].trim()) j++;
-    if (j < lines.length && INFO_HEAD.test(lines[j].trim())) { at = j; i = j; }
-  }
-  return at;
-}
-// Does the final hold a divider? With a contract (ownerName and the sibling's lastDividerIndex) it must be the OWNER's, so
-// `***** INFORMATION FOR JOSH now *****` or `*Information for context*` is no divider; without one, any name.
-function hasDividerLine(text, ownerName, lastIdx) {
-  if (typeof ownerName === "string" && typeof lastIdx === "function") { try { return lastIdx(text, ownerName) >= 0; } catch { /* fall through */ } }
-  return agnosticLastDivider(text.split(/\r?\n/)) >= 0;
-}
-export function endsWithLabel(text) {
-  if (typeof text !== "string") return false;
-  const paragraphs = text.trim().split(/\n[ \t]*\n/);
-  const last = paragraphs[paragraphs.length - 1];
-  const starts = [...last.matchAll(new RegExp(LABEL_LINE.source, "gm"))];
-  return starts.some((m, k) => {
-    const from = m.index + m[0].length;
-    const to = k + 1 < starts.length ? starts[k + 1].index : last.length;
-    return /[\p{L}\p{N}]/u.test(last.slice(from, to));
-  });
-}
-
 function readCapped(file) {
   const size = lstatSync(file).size;
   if (size <= MAX_BYTES) return readFileSync(file, "utf8");
@@ -181,14 +136,14 @@ const isOwnerMessage = (text) => {
 
 // EXPORTED for the test. Reads the transcript text into the few facts the triggers need, in file order.
 export function scan(text) {
-  const out = { turnStart: -1, turnId: null, meta: null, delegations: [], sends: [], asks: [], owners: [], finals: [] };
+  const out = { turnStart: -1, turnId: null, meta: null, delegations: [], sends: [], asks: [], owners: [] };
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line) continue;
     // Cheap pre-filters keep a 15 MB rollout fast: token and reasoning lines are never parsed.
     if (!(line.includes('"task_started"') || line.includes('"function_call_output"') || line.includes('"McpToolCall"') ||
-          line.includes('"request_user_input_async"') || line.includes('"role":"user"') || line.includes('"final_answer"') || line.includes('"session_meta"'))) continue;
+          line.includes('"request_user_input_async"') || line.includes('"role":"user"') || line.includes('"session_meta"'))) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }
     const p = o && o.payload;
     if (!p || typeof p !== "object") continue;
@@ -212,17 +167,13 @@ export function scan(text) {
     } else if (p.type === "message" && p.role === "user") {
       const t = textOf(p.content);
       if (isOwnerMessage(t)) out.owners.push(i);
-    } else if (p.type === "message" && p.role === "assistant" && p.phase === "final_answer") {
-      out.finals.push({ i, text: textOf(p.content) });
     }
   }
   return out;
 }
 
-// EXPORTED for the test. Returns the list of reasons the stop owes a notice (empty ⇒ allow).
-// (c) applies ONLY to a final with NO divider: a final WITH one is governed by rule 10 (D-267).
-export const C_REASON = "an earlier labeled Owner ask is still unanswered and your final message carries no Owner divider (rule 10) and does not end with a rule-8 label";
-export function evaluate(sc, finalText, ownerName, lastIdx) {
+// EXPORTED for the test. Returns the list of reasons the stop owes a notice (empty ⇒ allow). (c) is retired (v2.50.0, see the header).
+export function evaluate(sc, finalText) {
   const reasons = [];
   const ts = sc.turnStart;
   const inTurn = sc.delegations.filter((d) => d.i > ts && !d.notice);
@@ -234,10 +185,6 @@ export function evaluate(sc, finalText, ownerName, lastIdx) {
   if (unanswered.length && !hasLabel(finalText) && !hasNeedsYouAsk(finalText)) {
     reasons.push("this turn asked the Owner through request_user_input_async (an acknowledgement is not an answer) and your final message has neither a bold question (its bold text holds a question mark) under `## Needs you` nor a line opening with a rule-8 label (**AUTHORIZATION NEEDED:** or **ACTION NEEDED:**, or an older one)");
   }
-  const earlierAsk = [...sc.finals].reverse().find((f) => f.i < ts && hasLabel(f.text));
-  if (earlierAsk && !sc.owners.some((o) => o > earlierAsk.i) && !hasDividerLine(finalText, ownerName, lastIdx) && !endsWithLabel(finalText)) {
-    reasons.push(C_REASON);
-  }
   return { reasons, thread: last ? last.tid : null };
 }
 
@@ -247,20 +194,20 @@ export function blockReason({ reasons, thread }, extra = []) {
     "STOP NOTICE OWED (workflow-kit sensor; it fires once). Before you end this turn:",
     ...reasons.map((r) => `- ${r}.`),
     `- Send ${to} one message: \`STOP: <reason>; next action: <action>; actor: <who must act>\`, unless the work is fully closed and you say so.`,
-    "- Put any Owner ask in your FINAL message, under `## Needs you` in the rule-10 layout, never only in an async question tool. What clears a reason above: the async-ask reason clears with a bold question under `## Needs you` (its bold text holds a \"?\"; \"Nothing needed from you\" does not count) or a line opening with a rule-8 label; the earlier-ask reason clears with the Owner divider (rule 10) or a final that ends with a rule-8 label. The message ends with its Compliance check, not with the ask; the one exception is a turn where nothing changed, which is the divider and the single line **No change since my last message.**",
+    "- Put any Owner ask in your FINAL message, inside the rule-10 report under `## Needs you`, never only in an async question tool. The async-ask reason above clears with a bold question under `## Needs you` (its bold text holds a \"?\"; \"Nothing needed from you\" does not count) or a line opening with a rule-8 label; but write it inside the report (the divider, the `Update <n> · <time>` line, `## Needs you`): an ask in a message with no divider is nudged by the report check.",
     ...extra,
     "Then end the turn.",
   ].join("\n");
 }
 
-// The sibling modules, loaded ONCE per Stop. Dynamic, so a missing file skips only what needs it ((d), and the Owner-specific (c) divider).
-// `stale` is a sibling that loaded but lacks a function this file calls (a v2.45.0 guard-owner-comms.mjs has no hasOwnerDivider).
+// The sibling modules, loaded ONCE per Stop. Dynamic, so a missing file skips only what needs it ((d)).
+// `stale` is a sibling that loaded but lacks a function this file calls (a v2.49.0 guard-owner-comms.mjs has no `stopNudge`).
 async function loadOwner(ev) {
   const out = { g: null, contract: null, stale: false };
   try {
     const g = await import(new URL("./guard-owner-comms.mjs", import.meta.url).href);
     const t = await import(new URL("./payload-targets.mjs", import.meta.url).href);
-    if (typeof g.hasOwnerDivider !== "function" || typeof g.dividerReason !== "function" || typeof g.ownerContract !== "function") { out.stale = true; return out; }
+    if (typeof g.stopNudge !== "function" || typeof g.ownerContract !== "function") { out.stale = true; return out; }
     // The Owner contract lives at the PROJECT root: `--project-dir` (the registration passes it) → CLAUDE_PROJECT_DIR → ev.cwd → process.cwd(),
     // never the session cwd alone, which is a subdirectory in a monorepo.
     out.contract = g.ownerContract(t.resolveProjectRoot(ev));
@@ -268,8 +215,8 @@ async function loadOwner(ev) {
   } catch { /* a missing or broken sibling: skip */ }
   return out;
 }
-// Check (d). Returns the divider block text, or null (owed nothing / cannot tell). Never throws: every doubt is silence.
-function dividerOwed(ev, sc, o) {
+// Check (d). Returns the report-nudge text, or null (owed nothing / cannot tell). Never throws: every doubt is silence.
+function nudgeOwed(ev, sc, o) {
   if (process.env.WORKFLOW_KIT_OWNER_DIVIDER === "false") return null;
   const m = sc.meta;
   if (!m) return null;                                   // no session_meta (a tail read dropped it, or an odd rollout): cannot tell
@@ -281,12 +228,12 @@ function dividerOwed(ev, sc, o) {
   if (m.originator === "Claude Code") return null;       // Claude's codex plugin: the last message returns to a Claude session, never to the Owner
   if (m.thread_source !== undefined && m.thread_source !== "user") return null;   // a spawned thread: unobserved, fails toward silence
   if (o.stale) {
-    try { process.stderr.on("error", () => {}); process.stderr.write("sensor-stop-notice WARN: the sibling guard-owner-comms.mjs is stale (no hasOwnerDivider/dividerReason/ownerContract); the Owner divider check is SKIPPED. Byte-copy the v2.46.0 hooks.\n"); } catch { /* best effort */ }
+    try { process.stderr.on("error", () => {}); process.stderr.write("sensor-stop-notice WARN: the sibling guard-owner-comms.mjs is stale (no stopNudge/ownerContract); the Owner report check is SKIPPED. Byte-copy the v2.50.0 hooks.\n"); } catch { /* best effort */ }
     return null;
   }
   try {
     if (!o.g || !o.contract) return null;                // missing sibling or dormant (no completed Owner contract)
-    return o.g.hasOwnerDivider(ev.last_assistant_message, o.contract.ownerName) ? null : o.g.dividerReason(o.contract.ownerName);
+    return o.g.stopNudge(ev.last_assistant_message, o.contract.ownerName);
   } catch { return null; }
 }
 
@@ -306,14 +253,12 @@ async function main(raw) {
   const sc = scan(text);
   if (sc.turnStart < 0) return ALLOW();
   if (typeof ev.turn_id === "string" && sc.turnId && ev.turn_id !== sc.turnId) return ALLOW();   // the transcript is not at this turn: say nothing
-  const o = await loadOwner(ev);   // once, before evaluate: (c) uses the Owner-specific divider when a contract loads
-  const verdict = evaluate(sc, finalText, o.contract ? o.contract.ownerName : undefined, o.g ? o.g.lastDividerIndex : undefined);
-  const divider = dividerOwed(ev, sc, o);
-  // When (d) blocks too, drop (c): the divider instruction governs where the ask goes (rule 10). (a) and (b) still combine with (d).
-  if (divider) verdict.reasons = verdict.reasons.filter((r) => r !== C_REASON);
-  if (!verdict.reasons.length && !divider) return ALLOW();
-  // Only (d): its text alone, with no "send thread X a STOP notice" lines. (a)-(c) as well: today's lines unchanged plus the divider instruction.
-  process.stdout.write(JSON.stringify({ decision: "block", reason: verdict.reasons.length ? blockReason(verdict, divider ? [`- ${divider}`] : []) : divider }));
+  const o = await loadOwner(ev);
+  const verdict = evaluate(sc, finalText);
+  const nudge = nudgeOwed(ev, sc, o);
+  if (!verdict.reasons.length && !nudge) return ALLOW();
+  // Only (d): its text alone, with no "send thread X a STOP notice" lines. (a) or (b) as well: their lines plus the report instruction.
+  process.stdout.write(JSON.stringify({ decision: "block", reason: verdict.reasons.length ? blockReason(verdict, nudge ? [`- ${nudge}`] : []) : nudge }));
   process.exit(0);
 }
 

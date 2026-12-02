@@ -194,16 +194,16 @@ test("rules 8 and 9 ship in the GENERATED Owner contract and in the INSTALLED /h
       "the contract states that it binds chat replies, and states it BEFORE rule 1");
 
     assert.doesNotMatch(doc, /^11\. /m, "the rules stop at 10 (v2.46.0 added the divider) — a duplicate would renumber silently");
-    assert.equal((doc.match(/^10\. \*\*Lay out every message in four parts\.\*\*/gm) || []).length, 1, "rule 10 is the four-part layout, exactly once");
-    // The labels alone are not the rule. Pin the shape of one ask (rule 8) and the place the screen now lives (rule 10, part 4).
-    assert.match(rule8[0].replace(/\s+/g, " "), /\*\*One ask\*\* is a bold plain question, the exact reply to type, and one line of why that carries your recommendation\./,
+    assert.equal((doc.match(/^10\. \*\*Keep Alex informed: the checklist while you work, one report when you stop for them\.\*\*/gm) || []).length, 1, "rule 10 is the checklist-and-report rule, exactly once");
+    // v2.50.0 re-pin. The labels alone are not the rule. Pin the shape of one ask (rule 8) and where the compliance screen now lives (rule 8, under an AUTHORIZATION NEEDED ask only).
+    assert.match(rule8[0].replace(/\s+/g, " "), /One ask is a bold plain question, the exact reply to type, and one line of why with your recommendation\./,
       "rule 8 states the shape of one ask, not only the labels");
-    assert.doesNotMatch(rule8[0], /\*\*Rule #1:\*\*|\*\*KISS \/ Root cause:\*\*|\*\*Zoom Out:\*\*/,
-      "the three-line screen moved out of rule 8");
-    const rule10 = /^10\. \*\*Lay out every message in four parts\.\*\*([\s\S]*?)(?=^\*\*Alex's shorthand)/m.exec(doc);
+    assert.match(rule8[0].replace(/\s+/g, " "), /`\*\*AUTHORIZATION NEEDED:\*\*`[\s\S]*?\*\*Rule #1\*\*[\s\S]*?\*\*KISS \/ Root cause\*\*[\s\S]*?\*\*Zoom Out\*\*/,
+      "rule 8 carries the three compliance lines, in order, under the AUTHORIZATION NEEDED ask");
+    const rule10 = /^10\. \*\*Keep Alex informed: the checklist while you work, one report when you stop for them\.\*\*([\s\S]*?)(?=^\*\*Alex's shorthand)/m.exec(doc);
     assert.ok(rule10, "the generated contract carries rule 10");
-    assert.match(rule10[0], /## Compliance check[\s\S]*?\*\*Rule #1:\*\*[\s\S]*?\*\*KISS \/ Root cause:\*\*[\s\S]*?\*\*Zoom Out:\*\*/,
-      "rule 10 carries the screen, in order, under the Compliance check");
+    assert.doesNotMatch(rule10[0], /## Compliance check|Numbers are permanent|No change since my last message|Still working/, "rule 10 carries no retired section or line");
+    assert.match(rule10[0], /Update <n> · <time> · everything since your message at <time>\./, "rule 10 carries the Update line");
 
     // The count sweep, made mechanical on the GENERATED side: the claim in the release note is that
     // no artifact an adopter receives states a rule TOTAL, so a later edit that reintroduces one

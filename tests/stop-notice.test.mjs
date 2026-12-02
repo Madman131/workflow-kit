@@ -12,7 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { endsWithLabel, hasLabel, hasNeedsYouAsk } from "../hooks/sensor-stop-notice.mjs";
+import { hasLabel, hasNeedsYouAsk } from "../hooks/sensor-stop-notice.mjs";
 import * as F from "./stop-notice-fixtures.mjs";
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -83,9 +83,10 @@ test("every bad input is ALLOWED: empty, non-JSON, wrong shapes, missing/unreada
   allows(run({ ...noActive, stop_hook_active: false }, { WORKFLOW_KIT_STOP_NOTICE_SENSOR: "false" }), "off switch");
 }));
 
-// v2.49.0 (D-379): rule 8 gives a plain ask no label, so (b) also accepts a bold ask line under `## Needs you`.
+// v2.49.0 (D-379): rule 8 gives a plain ask no label, so (b) also accepts a bold ask line under `## Needs you`. v2.50.0: the report carries an Update line
+// and has no Compliance check section; (b) reads only the `## Needs you` section and the labels, so the fixtures changed shape, not the assertions.
 const DIV = "*******INFORMATION FOR JOSH********";
-const layout = (needs) => [DIV, "", "- **Built.**", "", "---", "", "## Needs you", "", ...needs, "", "---", "", "## Compliance check", "", "- **Rule #1:** x.", "- **KISS / Root cause:** y.", "- **Zoom Out:** z."].join("\n");
+const layout = (needs) => [DIV, "Update 2 · 14:05 · everything since your message at 13:40.", "", "- **Built.**", "", "---", "", "## Needs you", "", ...needs].join("\n");
 test("trigger (b): a bold ask line under `## Needs you` clears it; nothing-needed, an empty section and no section do not", () => withDir((dir) => {
   const ask = [...start(), F.asyncAsk(T1, CALL), F.asyncAck(T1, CALL)];
   // PASS: a SINGLE plain bold question, no label anywhere (the shape rule 8 teaches).
@@ -98,8 +99,8 @@ test("trigger (b): a bold ask line under `## Needs you` clears it; nothing-neede
   blocks(stop(dir, ask, layout(["- **Nothing needed from you**"])));
   blocks(stop(dir, ask, layout([])));
   blocks(stop(dir, ask, layout(["plain prose with no bold ask line"])));
-  blocks(stop(dir, ask, `${DIV}\n\n- **Built.** Waiting on a call.\n\n---\n\n## Compliance check\n\n- **Rule #1:** x.`));
-  blocks(stop(dir, ask, `${DIV}\n\n- **Should I merge it?** (bold, but not under Needs you)\n\n---\n\n## Compliance check\n\n- **Rule #1:** x.`));
+  blocks(stop(dir, ask, `${DIV}\n\n- **Built.** Waiting on a call.\n\n---\n\n## Notes\n\n- **Rule #1:** x.`));
+  blocks(stop(dir, ask, `${DIV}\n\n- **Should I merge it?** (bold, but not under Needs you)\n\n---\n\n## Notes\n\n- **Rule #1:** x.`));
   // The section ends at the next `---`: a bold line AFTER it is not in it.
   blocks(stop(dir, ask, `${DIV}\n\n## Needs you\n\n**Nothing needed from you.**\n\n---\n\n**Should I merge it?**`));
   // The old labels still pass, unchanged.
@@ -115,8 +116,8 @@ test("trigger (b): a bold ask line under `## Needs you` clears it; nothing-neede
   assert.equal(hasNeedsYouAsk(layout(["~~~", "**Ship it?**", "~~~", "", "**Nothing needed.**"])), false, "tilde fence");
   assert.equal(hasNeedsYouAsk(layout(["```", "x", "```", "1. **Ship it?** Reply `1 yes`."])), true, "a real ask after a closed fence");
   // The section ends at ANY markdown heading, so a bold line after a `###` heading with no `---` is not in it.
-  blocks(stop(dir, ask, ["*******INFORMATION FOR JOSH********", "", "## Needs you", "", "**Nothing needed from you.**", "", "### Compliance check", "", "- **Rule #1:** x?"].join("\n")));
-  assert.equal(hasNeedsYouAsk("## Needs you\n\n**Nothing needed.**\n### Compliance check\n**Rule #1: why?**"), false);
+  blocks(stop(dir, ask, ["*******INFORMATION FOR JOSH********", "", "## Needs you", "", "**Nothing needed from you.**", "", "### Notes", "", "- **Rule #1:** x?"].join("\n")));
+  assert.equal(hasNeedsYouAsk("## Needs you\n\n**Nothing needed.**\n### Notes\n**Rule #1: why?**"), false);
   // Passes: a numbered bold question, two asks, a number inside the bold, an ask that spans a bold span with a code span.
   allows(stop(dir, ask, layout(["1. **Should I merge it?** Reply `1 yes`.", "", "2. **Should I push?** Reply `2 yes`."])), "two asks");
   allows(stop(dir, ask, layout(["1) **Ship it?**"])), "numbered with a paren");
@@ -129,7 +130,7 @@ test("trigger (b): a bold ask line under `## Needs you` clears it; nothing-neede
   allows(stop(dir, ask, layout(["1. **ACTION NEEDED:** run the build."])), "a labeled ask under Needs you");
   assert.equal(hasNeedsYouAsk("## Needs you\n\n***\n"), false, "a horizontal rule is not an ask");
   assert.equal(hasNeedsYouAsk("## needs  you  \n1. **Ship it?**"), true, "heading case and spacing");
-  assert.equal(hasNeedsYouAsk("## Needs you\n## Compliance check\n**Ship it?**"), false, "the next ## heading ends the section");
+  assert.equal(hasNeedsYouAsk("## Needs you\n## Notes\n**Ship it?**"), false, "the next ## heading ends the section");
   assert.equal(hasNeedsYouAsk(undefined), false);
   const t0 = Date.now(); hasNeedsYouAsk(`## Needs you\n${"\t ".repeat(50000)}x\n${"**".repeat(50000)}`); assert.ok(Date.now() - t0 < 1000, "linear on hostile whitespace");
 }));
@@ -139,11 +140,11 @@ test("a block names the thread and the four fields, and fires ONCE: stop_hook_ac
   const reason = blocks(stop(dir, lines, "The question is pending."));
   assert.ok(reason.includes(F.ARCHITECT), "names the delegating thread id");
   assert.match(reason, /STOP: <reason>; next action: <action>; actor: <who must act>/, "reason, next action, who must act");
-  // v2.49.0: the forced reply teaches the four-part layout, never "end with the ask" and never the retired labels.
-  assert.match(reason, /under `## Needs you` in the rule-10 layout/, "the Owner ask goes under Needs you");
-  assert.match(reason, /the async-ask reason clears with a bold question under `## Needs you`/, "and says what clears each reason");
-  assert.match(reason, /the earlier-ask reason clears with the Owner divider \(rule 10\)/, "a divider clears the earlier-ask reason with no label");
-  assert.match(reason, /The message ends with its Compliance check, not with the ask/);
+  // v2.50.0: the forced reply teaches the report (rule 10), never "end with the ask", the retired earlier-ask reason or the retired labels.
+  assert.match(reason, /inside the rule-10 report under `## Needs you`/, "the Owner ask goes under Needs you, inside the report");
+  assert.match(reason, /The async-ask reason above clears with a bold question under `## Needs you`/, "and says what clears the reason");
+  assert.match(reason, /an ask in a message with no divider is nudged by the report check/, "an ask is accepted only inside a report");
+  assert.doesNotMatch(reason, /earlier-ask|Compliance check|No change since my last message|nothing changed|Still working|numbers permanent/i, "no retired text survives");
   assert.doesNotMatch(reason, /END the message with it|KIT GAP-ACTION NEEDED|\*\*DECISION NEEDED:\*\*|\*\*QUESTION:\*\*/, "no old-layout instruction survives");
   // The "Send thread …" line names the thread even when only trigger (b) fired.
   const askOnly = [...start(), F.delegation(T1, F.ARCHITECT), F.sent(T1, F.ARCHITECT), F.asyncAsk(T1, CALL), F.asyncAck(T1, CALL)];
@@ -212,40 +213,7 @@ test("trigger (b): an async Owner ask with no recorded answer needs a rule-8 lab
   blocks(stop(dir, ask, "Plain text. DECISION NEEDED: not bold, not a line start"));        // a bare mention is not a label
 }));
 
-test("trigger (c): an unanswered labeled ask stays LAST — a final with no divider must END with a rule-8 label", () => withDir((dir) => {
-  const earlier = [F.agentsMd(T0), F.taskStarted(T0), F.assistant(T0, "Reviews done.\n\n**DECISION NEEDED:** Authorize the Astra process review?"), F.taskStarted(T1), F.agentsMd(T1), F.envContext(T1)];
-  const reason = blocks(stop(dir, earlier, "No change: the recorded authorization blocker remains."));   // POSITIVE: a heartbeat-style status
-  assert.match(reason, /carries no Owner divider \(rule 10\) and does not end with a rule-8 label/);
-  allows(stop(dir, earlier, "No change.\n\n**DECISION NEEDED:** Authorize the Astra process review?"), "NEGATIVE: re-ends with the ask");
-  allows(stop(dir, earlier, "No change.\n\n- **ACTION NEEDED:** run the handed-over command\n  then reply done"), "a bulleted label paragraph counts");
-  allows(stop(dir, earlier, "No change.\n\n**KIT GAP-ACTION NEEDED:** forward the gap to the Workflow-Kit Architect"), "(c) NEGATIVE: a final that ENDS with a KIT GAP-ACTION NEEDED label passes (v2.41.0)");
-  blocks(stop(dir, earlier, "**KIT GAP-ACTION NEEDED:** forward the gap\n\nStatus text after it."));          // buried above status text still blocks
-  blocks(stop(dir, earlier, "**DECISION NEEDED:** Authorize the Astra process review?\n\nAutomatic approval rejected the payload. Nothing else changed."));   // buried above status text
-  allows(stop(dir, [...earlier, F.ownerSays(T1, "yes, authorized\n")], "Working on it."), "NEGATIVE: an Owner message came since");
-  allows(stop(dir, [F.taskStarted(T0), F.assistant(T0, "**QUESTION:** which branch?"), F.ownerSays(T0, "main\n"), F.taskStarted(T1)], "Working."), "NEGATIVE: answered inside the earlier turn");
-  allows(stop(dir, [F.taskStarted(T0), F.assistant(T0, "All done, nothing owed."), F.taskStarted(T1), F.envContext(T1), F.openPage(T1), F.hookPrompt(T1, "x")], "Still done."), "NEGATIVE: no earlier labeled ask");
-  allows(stop(dir, [F.taskStarted(T0), F.assistant(T0, "**QUESTION:** which branch?", "commentary"), F.taskStarted(T1)], "Working."), "NEGATIVE: only a FINAL message is an ask");
-  allows(stop(dir, start(), "**DECISION NEEDED:** pick one\n\nMore status text."), "NEGATIVE: this turn's own ask is not an EARLIER ask");
-  // host-injected user messages are not Owner messages; a question reply is
-  allows(stop(dir, [...earlier, F.questionReply(T1, CALL)], "Working."), "NEGATIVE: a question reply is an Owner message");
-}));
-
-test("NB-K2 (v2.42.0): trigger (c) needs a label WITH text at the END; a relayed answer is not recognised", () => withDir((dir) => {
-  const earlier = [F.agentsMd(T0), F.taskStarted(T0), F.assistant(T0, "Ready.\n\n**AUTHORIZATION NEEDED:** push 97b3b1a to origin."), F.taskStarted(T1), F.agentsMd(T1), F.envContext(T1)];
-  // (i) a bare label names no action: it blocks; the same label with text passes.
-  blocks(stop(dir, earlier, "No change.\n\n**ACTION NEEDED:**"));
-  blocks(stop(dir, earlier, "No change.\n\n- **DECISION NEEDED:**  "));
-  allows(stop(dir, earlier, "No change.\n\n**ACTION NEEDED:** run the handed-over command"), "label with text on the same line");
-  allows(stop(dir, earlier, "No change.\n\n**ACTION NEEDED:**\nrun the handed-over command"), "text on the next line of the same paragraph counts");
-  allows(stop(dir, earlier, "No change.\n\n**DECISION NEEDED: approve or decline**"), "text inside the bold counts");
-  // A relayed answer is NOT recognised (deferred until a Codex relay rollout is observed): a non-Owner, non-notice delegation after the ask does not clear (c).
-  const opened = [F.agentsMd(T0), F.taskStarted(T0), F.delegation(T0, F.ARCHITECT, "send_message_to_thread", "DIRECTIVE: build it"), F.assistant(T0, "Ready.\n\n**AUTHORIZATION NEEDED:** push 97b3b1a to origin."), F.taskStarted(T1), F.agentsMd(T1)];
-  blocks(stop(dir, [...opened, F.delegation(T1, F.ARCHITECT, "send_message_to_thread", "DIRECTIVE: Josh's push GO, relayed."), F.sent(T1, F.ARCHITECT)], "Pushed."));
-  blocks(stop(dir, [...opened, F.sent(T1, F.OTHER), F.delegation(T1, F.OTHER, "send_message_to_thread", "DONE: tests green")], "Worker finished."));
-  allows(stop(dir, [...opened, F.ownerSays(T1, "approved\n")], "Pushed."), "an Owner message still answers the ask");
-}));
-
-test("label helpers: a label opens a line; the last paragraph decides END", () => {
+test("label helper: a label opens a line (trigger (b) reads it anywhere in the message)", () => {
   assert.equal(hasLabel("**DECISION NEEDED:** x"), true);
   assert.equal(hasLabel("a\n- **ACTION NEEDED:** x"), true);
   assert.equal(hasLabel("**AUTHORIZATION NEEDED**"), true);
@@ -256,15 +224,8 @@ test("label helpers: a label opens a line; the last paragraph decides END", () =
   assert.equal(hasLabel("**KIT GAP ACTION NEEDED:** x"), false, "Josh's label has the hyphen; a spaced spelling is not it");
   assert.equal(hasLabel("**KIT GAP:** x"), false, "the bare prefix is not the label");
   assert.equal(hasLabel("mid-line **KIT GAP-ACTION NEEDED:** x"), false);
-  assert.equal(endsWithLabel("status\n\n**KIT GAP-ACTION NEEDED:** the gap\ndetail"), true);
-  assert.equal(endsWithLabel("**KIT GAP-ACTION NEEDED:** the gap\n\nstatus"), false);
   assert.equal(hasLabel("mid-line **DECISION NEEDED:** x"), false);
   assert.equal(hasLabel(null), false);
-  assert.equal(endsWithLabel("status\n\n**DECISION NEEDED:** x\ndetail"), true);
-  assert.equal(endsWithLabel("**DECISION NEEDED:** x\n\nstatus"), false);
-  assert.equal(endsWithLabel(""), false);
-  assert.equal(endsWithLabel("s\n\n**ACTION NEEDED:**"), false, "v2.42.0: a bare label does not count");
-  assert.equal(endsWithLabel("s\n\n**ACTION NEEDED:** run x"), true);
 });
 
 test("init registers the Stop entry exactly once; --force does not duplicate it; the installed hook is byte-identical", () => {

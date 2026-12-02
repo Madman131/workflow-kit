@@ -26,17 +26,25 @@
 // same words in the closing message mean the answer is narrating work instead of reporting it.
 //   1. NARRATION in the final message — announcing work rather than stating the result.
 //   2. SIZE MISMATCH — a short question answered at length.
-//   3. THE DIVIDER (v2.46.0, rule 10) — the final message of a MAIN-session turn must carry the one-line divider
-//      `*******INFORMATION FOR <OWNER>********` (the legacy two-line form is still accepted in v2.46.0 only): the Owner reads only what is below it. Since
-//      v2.49.0 rule 10 lays the message out in four parts and the message ENDS with its Compliance check, not with the divider; this hook checks only that the divider is there. It reads the
+//   3. THE REPORT NUDGE (v2.50.0, rule 10; `stopNudge`). Rule 10 keeps the Owner informed by the thread's checklist while work
+//      runs and by ONE report when the thread stops for them, so a stop that only WAITS must pass: this hook never asks for a
+//      divider on every final. It nudges once, and only in two cases, both read from the final message alone:
+//        · ASK WITHOUT A REPORT: no divider, but the message asks the Owner for something (a rule-8 label line, or a
+//          `## Needs you` section holding an ask). An ask belongs inside a report.
+//        · REPORT INCOMPLETE: the divider `*******INFORMATION FOR <OWNER>********` is there (the legacy two-line form is
+//          still accepted) but, below it, there is no `Update <n> · <time> · …` line or no `## Needs you` heading.
+//      An empty message, "Working." and any prose with no ask and no divider are waiting stops and PASS; so does a complete
+//      report. Presence only, never form: the recap, the numbers and the compliance lines are not read. It reads the
 //      payload's `last_assistant_message`, not the transcript, and runs only when ALL hold:
 //      `hook_event_name` is "Stop" (SubagentStop is its own event), the payload has no `agent_id`, and
 //      `stop_hook_active` is an explicit `false`. It keys NEVER on `agent_type`: a main session started with
 //      `--agent` sends `hook_event_name:"Stop"` WITH `agent_type` and no `agent_id` (observed, Claude Code
 //      2.1.312), and that is the Owner's own session. A payload without a string `last_assistant_message`
-//      skips it. Presence only, never form (a fenced section counts). A headless `claude -p` run in an adopter
-//      gets one nudge; so does a stop while background agents run. Off switch for this check alone:
-//      WORKFLOW_KIT_OWNER_DIVIDER="false". The Codex lane runs the same predicate from `sensor-stop-notice.mjs`.
+//      skips it (a fenced report counts). A headless `claude -p` run in an adopter gets one nudge when it asks without
+//      a report; so does a stop while background agents run. Off switch for this check alone:
+//      WORKFLOW_KIT_OWNER_DIVIDER="false". The Codex lane runs the same predicate from `sensor-stop-notice.mjs`, which
+//      loads `stopNudge` from this file. Two detectors are DUPLICATED here from that file (`hasLabel`, `hasNeedsYouAsk`),
+//      because the sensor must not import this file statically; tests/owner-divider.test.mjs pins that the copies agree.
 //
 // WHY FAIL OPEN, when this kit's write guards fail CLOSED: those fail closed because the cost of a
 // wrong write is unrecoverable. Here the cost of a wrong BLOCK is a wedged session that cannot finish
@@ -297,7 +305,7 @@ function ownerTypedText(s) {
   return s.replace(HARNESS_OPEN_TAIL_RE, " ").trim();
 }
 
-// ---- rule 10: the Owner divider (v2.46.0). EXPORTED, side-effect free: sensor-stop-notice.mjs loads it in the Codex lane. ----
+// ---- rule 10: the Owner divider (v2.46.0; the report's first line since v2.50.0). EXPORTED, side-effect free: `stopNudge` below builds on it. ----
 // TRUE for EITHER form. (a) CANONICAL, one line: one or more asterisks, `INFORMATION FOR <name>`, one or more asterisks, nothing
 // else (star counts are ignored and need not match; stars are REQUIRED on both sides; any case; flexible whitespace in the name and
 // between stars and text). (b) LEGACY two-line form, accepted in v2.46.0 only so sessions already using it are not bounced: an
@@ -308,14 +316,14 @@ const ASTERISK_LINE_RE = /^[ \t]*\*{3,}[ \t]*$/;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // EVERY pattern below is LINEAR: each whitespace run is tied to a required token, and the stars around a one-line divider are stripped by a
 // loop, not matched lazily (a stacked `[ \t]*` run is polynomial, and a Stop hook that outruns its timeout is killed and loses the whole nudge).
-// The name may also be spelled `ownerName.toUpperCase()` (the form dividerReason teaches), so names like Weiß or ﬁona always pass.
+// The name may also be spelled `ownerName.toUpperCase()` (the form the nudge texts teach), so names like Weiß or ﬁona always pass.
 function nameSource(ownerName) {
   const spell = (n) => n.trim().split(/\s+/).map(escapeRe).join("[ \\t]+");
   const a = spell(ownerName), b = spell(ownerName.toUpperCase());
   return a === b ? a : `(?:${a}|${b})`;
 }
 // The index of the LAST divider line (the one-line divider itself, or the INFORMATION line of the legacy two-line form), or -1.
-// EXPORTED: sensor-stop-notice.mjs uses it for trigger (c) when an Owner contract loads.
+// EXPORTED for tests and for `stopNudge`.
 export function lastDividerIndex(text, ownerName) {
   if (typeof text !== "string" || typeof ownerName !== "string" || !ownerName.trim()) return -1;
   const name = nameSource(ownerName);
@@ -342,15 +350,79 @@ export function hasOwnerDivider(text, ownerName) {
   if (typeof text !== "string" || typeof ownerName !== "string" || !ownerName.trim()) return true;
   return lastDividerIndex(text, ownerName) >= 0;
 }
-export function dividerReason(ownerName) {
-  const who = String(ownerName);
-  return `OWNER DIVIDER MISSING (core/OWNER_COMMS.md rule 10). ${who} reads ONLY what is below the divider in the LAST message of a turn, and your final message has none. ` +
-    `A Stop hook cannot retract it, so send ONE follow-up that stands on its own and is laid out as rule 10 says: the one-line divider *******INFORMATION FOR ${who.toUpperCase()}******** ` +
-    `(7 asterisks, the text in capitals, 8 asterisks); under it a summary of at most five bullets (outcomes in plain words, the point of each in bold, anything still true that ${who} must keep in mind, and no asks); ` +
-    "then a --- line and ## Needs you (every ask, each a bold plain question with the exact reply to type, numbers permanent, every still-open ask copied word for word with its recommendation, options lettered a), b), c), " +
-    "a command in its own code block; or write **Nothing needed from you.**); then a --- line and ## Compliance check (Rule #1, KISS / Root cause, Zoom Out, one plain sentence each), which is the last thing in the message. " +
-    "If nothing has changed since your last message, write the divider and the single line **No change since my last message.** and nothing else. This fires once per turn.";
+// ---- rule 8 / rule 10 detectors for stopNudge. DUPLICATED from sensor-stop-notice.mjs (hasLabel, hasNeedsYouAsk), which must not import this
+// file statically (a missing sibling skips only the report check there). The copies are byte-for-byte the same patterns; tests/owner-divider.test.mjs
+// runs both on a corpus and fails if they ever disagree. ----
+// A rule-8 label opens a (possibly bulleted or numbered) line. The two labels of v2.49.0 and the older ones.
+const LABEL_LINE = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\*\*[ \t]*(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|DECISION NEEDED|KIT GAP-ACTION NEEDED|ACTION NEEDED|QUESTION)\b/m;
+export const hasLabel = (text) => typeof text === "string" && LABEL_LINE.test(text);
+// Does the text carry a `## Needs you` section with at least one ASK (a bold question, or an AUTHORIZATION NEEDED / ACTION NEEDED label)?
+// Fenced code is ignored. The section runs from the LAST heading to the next `---` line, the next heading of any level, or the end. Linear.
+const NEEDS_HEADING = /^##[ \t]+Needs[ \t]+you[ \t]*$/i;
+const SECTION_END = /^(?:-{3,}|#{1,6}[ \t].*)$/;
+const FENCE = /^(?:`{3,}|~{3,})/;
+const ASK_OPEN = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\*\*[ \t]*[^*\s]/;
+const ASK_LABEL = /^(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|ACTION NEEDED)\b/;
+export function hasNeedsYouAsk(text) {
+  if (typeof text !== "string") return false;
+  let inFence = false, inSection = false, found = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const t = raw.trim();
+    if (FENCE.test(t)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    if (NEEDS_HEADING.test(t)) { inSection = true; found = false; continue; }
+    if (!inSection) continue;
+    if (SECTION_END.test(t)) { inSection = false; continue; }
+    if (found || !ASK_OPEN.test(raw)) continue;
+    const open = raw.indexOf("**") + 2, close = raw.indexOf("**", open);
+    if (close > open) { const span = raw.slice(open, close).trim(); if (span.includes("?") || ASK_LABEL.test(span)) found = true; }
+  }
+  return found;
 }
+
+// ---- rule 10 (v2.50.0): the report nudge. EXPORTED, side-effect free: sensor-stop-notice.mjs loads `stopNudge` in the Codex lane. ----
+// The `Update <n> · <time> · …` line: the word Update (any case), a number, one separator (· • | – — -), then text. One line, presence only. Linear:
+// every whitespace run is tied to a required token.
+const UPDATE_LINE = /^[ \t]*Update[ \t]+\d+[ \t]*[·•|–—-][ \t]*\S/i;
+// What both nudges teach. Plain text with no layout rule of its own: it points at rule 10, it does not replace it.
+function reportShape(who) {
+  return "The report (rule 10) opens with the divider *******INFORMATION FOR " + who.toUpperCase() + "******** (7 asterisks, the name in capitals, 8 asterisks) " +
+    "and the line `Update <n> · <time> · everything since your message at <time>.` (n counts the reports 1, 2, 3 in the thread; times come from the clock). " +
+    "Then a recap in a layman's words: at most seven bullets, the point of each in bold, in three parts (What we're working on and why; What's done; Where we are). " +
+    "Then a --- line and ## Needs you: every open ask once, NEW first, each tagged NEW or open since <time>, numbered 1, 2, 3 and starting again at 1 in every report, " +
+    "each a bold plain question with the exact reply to type and one line of why with your recommendation, options lettered a), b), c), a command in its own code block; " +
+    "with no asks write **Nothing needed from you.** Only an AUTHORIZATION NEEDED ask carries three one-sentence compliance lines under it (Rule #1, KISS / Root cause, Zoom Out); " +
+    "the report has no other compliance section. Where a push tool exists (Claude: PushNotification), send one notification of under 200 characters with the report.";
+}
+const WAITING = "A stop that only waits on your own work (a builder, a review, a test run, another thread) needs none of this: keep the thread's checklist current " +
+  "(Claude: the task list; Codex: the plan tool) and write nothing, or the one word Working.";
+const CANNOT_RETRACT = "A Stop hook cannot retract the message already shown, so send ONE follow-up that stands on its own";
+export function askWithoutReportReason(ownerName) {
+  const who = String(ownerName);
+  return `ASK WITHOUT A REPORT (core/OWNER_COMMS.md rules 8 and 10). Your final message asks ${who} for something, but it is not a report: ${who} reads only the newest report, and an ask belongs inside one. ` +
+    `${CANNOT_RETRACT} and is that report. ${reportShape(who)} ${WAITING} This fires once per turn.`;
+}
+export function incompleteReportReason(ownerName, lacks) {
+  const who = String(ownerName);
+  return `REPORT INCOMPLETE (core/OWNER_COMMS.md rule 10). Your final message has the divider but lacks ${lacks.join(" and ")}. ` +
+    `${CANNOT_RETRACT} and is the whole report. ${reportShape(who)} ${WAITING} This fires once per turn.`;
+}
+// null (pass) or the reason text. Never throws; a non-string text or an empty name passes (fail open).
+//   no divider, no ask            -> null (a waiting stop: an empty message, "Working.", any prose)
+//   no divider, an ask            -> ask without a report
+//   divider, Update line + Needs  -> null
+//   divider, either one missing   -> ONE combined reason
+export function stopNudge(text, ownerName) {
+  if (typeof text !== "string" || typeof ownerName !== "string" || !ownerName.trim()) return null;
+  const at = lastDividerIndex(text, ownerName);
+  if (at < 0) return hasLabel(text) || hasNeedsYouAsk(text) ? askWithoutReportReason(ownerName) : null;
+  const below = text.split(/\r?\n/).slice(at + 1);
+  const lacks = [];
+  if (!below.some((l) => UPDATE_LINE.test(l))) lacks.push("its `Update <n> · <time> · everything since your message at <time>.` line");
+  if (!below.some((l) => NEEDS_HEADING.test(l.trim()))) lacks.push("its `## Needs you` section after a --- line");
+  return lacks.length ? incompleteReportReason(ownerName, lacks) : null;
+}
+
 
 function main(raw) {
   if (process.env.WORKFLOW_KIT_COMMS_GUARD === "false") return ALLOW();
@@ -430,17 +502,19 @@ function main(raw) {
     if (isShortQuestion && !wantsDetail && aWords > OVER_ANSWER_WORDS) {
       reasons.push(
         `SIZE MISMATCH: ${contract.ownerName} asked ${qWords} words ("${lastUser.replace(/\s+/g, " ").slice(0, 70)}") and you answered with ~${aWords} words of prose. ` +
-        `Rule 1: a yes/no question gets a line or two as its answer inside the summary (rule 10's four parts still frame it), never an inventory. OFFER the detail, do not deliver it unasked.`);
+        `Rule 1: a yes/no question gets a line or two as its answer in the report's first recap bullet (rule 10), never an inventory. OFFER the detail, do not deliver it unasked.`);
     }
   }
 
-  // Rule 10, after every early return above. Only a real MAIN-session Stop payload qualifies (see the header).
-  const dividerOwed = process.env.WORKFLOW_KIT_OWNER_DIVIDER !== "false" &&
+  // Rule 10 (v2.50.0), after every early return above: ask-without-report or an incomplete report, never a missing divider on a waiting stop.
+  // Only a real MAIN-session Stop payload qualifies (see the header).
+  const mainStop = process.env.WORKFLOW_KIT_OWNER_DIVIDER !== "false" &&
     input.hook_event_name === "Stop" && !("agent_id" in input) && input.stop_hook_active === false &&
-    typeof input.last_assistant_message === "string" && !hasOwnerDivider(input.last_assistant_message, contract.ownerName);
+    typeof input.last_assistant_message === "string";
+  const nudge = mainStop ? stopNudge(input.last_assistant_message, contract.ownerName) : null;
 
-  if (!reasons.length && dividerOwed) {
-    process.stdout.write(JSON.stringify({ decision: "block", reason: dividerReason(contract.ownerName) }));
+  if (!reasons.length && nudge) {
+    process.stdout.write(JSON.stringify({ decision: "block", reason: nudge }));
     process.exit(0);
   }
   if (!reasons.length) return ALLOW();
@@ -453,8 +527,8 @@ function main(raw) {
       reasons.map((r) => `  • ${r}`).join("\n") +
       "\nKeep every fact, caveat, risk and ask — a blocker is never 'detail'. Cut the narration and the " +
       "unrequested inventory; offer it in one clause. Do not apologise or explain the correction; just send the better answer." +
-      (dividerOwed ? `\n${dividerReason(contract.ownerName)} Make it ONE follow-up that fixes both and is laid out that way.`
-        : `\nYour follow-up becomes the last message and is not re-checked, so it must be laid out as rule 10 says: *******INFORMATION FOR ${contract.ownerName.toUpperCase()}********, then the summary, ## Needs you, and ## Compliance check last.`),
+      (nudge ? `\n${nudge} Make it ONE follow-up that fixes both.`
+        : `\nYour follow-up becomes the last message and is not re-checked, so it must follow rule 10: if this turn stops for ${contract.ownerName}, it is the report, opening with *******INFORMATION FOR ${contract.ownerName.toUpperCase()}******** and the Update line, then the recap and ## Needs you; if it only waits on your own work, update the checklist and write nothing, or the one word Working.`),
   }));
   process.exit(0);
 }

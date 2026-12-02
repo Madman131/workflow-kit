@@ -147,6 +147,11 @@ Index and layer model: `core/README.md`.
 - **Core documents** (amendments gated cold + wording approval under recorded authority, no external gate for prose; executable
   content excepted to the code tiers): the `core/` set + `CLAUDE.md` + `AGENTS.md` + {{OTHER_CORE_DOCS}}.
 
+## Deploy step (what "mpd" covers)
+{{DEPLOY_STEP}}
+
+A go-ahead that carries "mpd" (`core/OWNER_COMMS.md` rule 8) approves this step, for the exact head it names, after the push, `gh pr create` and `gh pr merge --merge`. Measure the step from this repo: "nothing deploys" is a valid answer.
+
 ## Access
 - **Repo:** remote `{{REMOTE_URL}}`; run the identity ritual before any commit/push:
   `git -C {{REPO_ROOT_PATH}} config --get remote.origin.url && git -C {{REPO_ROOT_PATH}} branch --show-current`
