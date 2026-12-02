@@ -97,6 +97,7 @@ const NEEDS_HEADING = /^##[ \t]+Needs[ \t]+you[ \t]*$/i;
 const SECTION_END = /^(?:-{3,}|#{1,6}[ \t].*)$/;
 const FENCE = /^(?:`{3,}|~{3,})/;
 const ASK_OPEN = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\*\*[ \t]*[^*\s]/;
+const ASK_TAG = /^(?:NEW|open since\b[^*]*)$/i;
 const ASK_LABEL = /^(?:\d+[.)]?[ \t]*)?(?:AUTHORIZATION NEEDED|ACTION NEEDED)\b/;
 export function hasNeedsYouAsk(text) {
   if (typeof text !== "string") return false;
@@ -109,8 +110,17 @@ export function hasNeedsYouAsk(text) {
     if (!inSection) continue;
     if (SECTION_END.test(t)) { inSection = false; continue; }
     if (found || !ASK_OPEN.test(raw)) continue;
-    const open = raw.indexOf("**") + 2, close = raw.indexOf("**", open);
-    if (close > open) { const span = raw.slice(open, close).trim(); if (span.includes("?") || ASK_LABEL.test(span)) found = true; }
+    // Rule 8 tags each ask NEW or open since <time>; the tag may open the line, so a tag span is skipped and the NEXT bold span is read.
+    let from = 0;
+    for (let k = 0; k < 2 && !found; k++) {
+      const open = raw.indexOf("**", from) + 2, close = open >= 2 ? raw.indexOf("**", open) : -1;
+      if (open < 2 || close <= open) break;
+      const span = raw.slice(open, close).trim();
+      from = close + 2;
+      if (ASK_TAG.test(span)) continue;
+      if (span.includes("?") || ASK_LABEL.test(span)) found = true;
+      break;
+    }
   }
   return found;
 }

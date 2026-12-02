@@ -415,6 +415,19 @@ const CORPUS = [
   "## Needs you\n\n1. **AUTHORIZATION NEEDED:** may I push. Reply `1 yes`.", "## Needs you\n\n**NOTE NEEDED:** nothing", "## needs  you  \n1. **Ship it?**", "## Needs you\n\n***\n", "## Needs you\n## Compliance check\n**Ship it?**",
   "## Needs you\n\n1. **NEW** **Ship it?** x", "## Needs you\n\n1. **Should I merge it?** Reply `1 yes`.\n   a) yes\n\n2. **ACTION NEEDED:** run this:\n\n```\ngit pull\n```", SECTION, "x\r\n## Needs you\r\n**Ship it?**\r\n",
 ];
+test("an ask tagged NEW or open since is seen in either position; a tag with no question is no ask (both copies)", () => {
+  const ask = (line) => `## Needs you\n\n${line}\n`;
+  for (const f of [G.hasNeedsYouAsk, hasNeedsYouAsk]) {
+    assert.equal(f(ask("1. **NEW** **Ship it?** Reply `1 yes`.")), true);
+    assert.equal(f(ask("1. **open since 9:05 pm** **Ship it?** Reply `1 yes`.")), true);
+    assert.equal(f(ask("1. **Ship it?** **NEW** Reply `1 yes`.")), true);
+    assert.equal(f(ask("1. **NEW** **AUTHORIZATION NEEDED:** push it.")), true);
+    assert.equal(f(ask("1. **NEW** Nothing to decide.")), false);
+    assert.equal(f(ask("1. **NEW** **Nothing needed from you.**")), false);
+    assert.equal(f(ask("**Nothing needed from you.** **NEW** **Ship it?**")), false, "only a tag span is skipped, never a statement");
+  }
+});
+
 test("parity: the guard's duplicated hasLabel and hasNeedsYouAsk agree with the sensor's on a corpus (and on non-strings)", () => {
   assert.ok(CORPUS.length >= 35);
   for (const t of CORPUS) {
@@ -427,7 +440,7 @@ test("parity: the guard's duplicated hasLabel and hasNeedsYouAsk agree with the 
   assert.ok(CORPUS.some((t) => G.hasNeedsYouAsk(t)) && CORPUS.some((t) => !G.hasNeedsYouAsk(t)));
   // The two source patterns are the same text.
   const pat = (file, name) => readFileSync(file, "utf8").split("\n").find((l) => l.startsWith(`const ${name} = `));
-  for (const name of ["LABEL_LINE", "NEEDS_HEADING", "SECTION_END", "FENCE", "ASK_OPEN", "ASK_LABEL"]) assert.equal(pat(GUARD, name), pat(SENSOR, name), name);
+  for (const name of ["LABEL_LINE", "NEEDS_HEADING", "SECTION_END", "FENCE", "ASK_OPEN", "ASK_TAG", "ASK_LABEL"]) assert.equal(pat(GUARD, name), pat(SENSOR, name), name);
 });
 
 test("collision, Claude lane: the correct report passes narration and size with a non-short user prompt; without its divider it blocks once as an ask without a report", () => withDir((dir) => {

@@ -199,7 +199,7 @@ test("the release note says what changed, the mixed-version behaviour, the limit
     /also warns "stale" \(the guard no longer exports `dividerReason`\) and still runs its old \(c\)/,
     /swap the Owner's global rule files LAST: an old hook nudges a waiting stop/,
     /\*\*Known limits\.\*\*.*`\*\*Update 3 · \.\.\.\*\*`.*is no Update line/,
-    /reads the FIRST bold span of a line/,
+    /or the next one when the first is the \*\*NEW\*\* \/ \*\*open since <time>\*\* tag/,
     /\*\*Not changed\.\*\* No `templates\/settings\.json` or `\.codex\/hooks\.json` entry/,
     /\*\*hooks first, the Owner's global rule files last\*\*/,
     /Byte-copy `hooks\/guard-owner-comms\.mjs` and `hooks\/sensor-stop-notice\.mjs` into BOTH `\.claude\/hooks\/` and `\.codex\/hooks\/` \(byte-identical; show a blob proof/,
