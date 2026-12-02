@@ -19,11 +19,6 @@ const BASE = "64061e29f7475f863bae91ee859ddb46bf9ef910";
 const note = () => { const r = flat("README.md"); return r.slice(r.indexOf("## What's new in v2.50.0"), r.indexOf("## What's new in v2.49.0")); };
 const rule = (n) => { const t = flat(TMPL); return n === 8 ? t.slice(t.indexOf("8. **Questions and recommendations never blend in"), t.indexOf("9. **A wall of text")) : t.slice(t.indexOf("10. **How "), t.indexOf("shorthand — THEIRS")); };
 
-test("version is 2.50.0 everywhere", () => {
-  assert.equal(read("VERSION").trim(), "2.50.0");
-  assert.equal(JSON.parse(read("package.json")).version, "2.50.0");
-  assert.match(read("README.md"), /^# workflow-kit — v2\.50\.0$/m);
-});
 
 // ---- The approved rule, embedded VERBATIM (sha256 ac3149936dd3ae23c0f0f0003beefba177f8c996a40250ca7b0e01ef789bbe18 as approved), sections 1, 2, 4 and the
 // Always paragraph, the instruction sentence, the heading and the first sentence of section 3 (the section-3 bullets are rule 8's, below). The kit

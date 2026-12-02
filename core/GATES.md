@@ -291,6 +291,16 @@ the DEFAULT-LOW ruling whose prose an all-`xhigh` matrix would contradict. A com
 leans on one family gets no reduced seat in the other — it uses these same cells, so that mode costs
 more of the leaned-on family than it did; the verdict records the active binding.*
 
+- **A CLAUDE SEAT'S EFFORT IS WHAT THE HARNESS REQUESTED, PROVEN FROM OUTSIDE THE SEAT; A SEAT'S OWN WORD FOR IT IS NEVER EVIDENCE.**
+  A seat cannot read its own effort (measured: seats passed `high` called themselves "low" or "not shown"). So a gate
+  record logs a Claude seat's effort as `requested: <value> via <agent file | Agent parameter>`, and anything the seat
+  says about itself as `reported:`, never as the effort. What is proven (workflow-kit's `scripts/probe-seat-effort.mjs`, receipt
+  workflow-kit's `docs/SEAT_EFFORT_PROBE.md`, Claude Code 2.1.312 CLI, read off the seat's own API request): an agent file's
+  `effort:` is requested as written; the Agent tool's `effort` parameter overrides the file; with neither, the seat INHERITS the
+  spawning session's effort, not a model default. So the kit's `cold-reviewer` seat file binds `effort: high` and its
+  `frontier-consult` seat file binds `effort: xhigh` (this matrix's workhorse and frontier cells), and a brief that seats an
+  ad-hoc Claude seat passes `effort` on the Agent call. Not proven: that the API serves the request, or that a host other
+  than that CLI sends it; log those as "requested, host not probed". Rerun the probe after a Claude Code upgrade.
 - **`max` and `ultra` are NOT standing defaults for any dev gate.** They are **Owner-invoked only**.
   Same-class recurrence or a repair-introduced harm enters `core/WORKFLOW.md`'s root-cause queue; it
   does **not by itself** mint a frontier firing or fresh authority. The PM declares semantic sameness
@@ -371,7 +381,7 @@ more of the leaned-on family than it did; the verdict records the active binding
   in `core/BINDINGS.md`). The verdict record stamps `{model · effort · tier · contributing-families}`,
   each family **runtime-stamped from the model actually invoked** (`-m`/API key), not self-reported.
   The Owner spot-check covers **tier-appropriate model** AND **gate-family ∉ contributing-families**.
-  ⚠ Subagent cold panels must stamp their model too — Phase 4A's panels were unstamped, so
+  ⚠ Subagent cold panels must stamp their model too (and a requested effort, never a reported one — the bullet above) — Phase 4A's panels were unstamped, so
   "was the gate model appropriate?" was unauditable from the repo. Bounded-retention (TTL / row-cap).
 
 ## Codex gate
