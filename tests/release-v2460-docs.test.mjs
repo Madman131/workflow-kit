@@ -15,7 +15,7 @@ test("OWNER_COMMS rule 10 carries the divider, the capitals note and the empty c
   const raw = read("templates/OWNER_COMMS.md.tmpl"), t = flat("templates/OWNER_COMMS.md.tmpl");
   assert.match(raw, /^ {5}\*{7}INFORMATION FOR \{\{OWNER_NAME\}\}\*{8}$/m, "the literal one-line divider");
   assert.doesNotMatch(raw, /^ *\*{21}$/m, "the retired two-line form is not named in the doctrine");
-  assert.match(t, /^.*10\. \*\*Keep \{\{OWNER_NAME\}\} informed: the checklist while you work, one report when you stop for them\.\*\*/);
+  assert.match(t, /^.*10\. \*\*How \{\{OWNER_NAME\}\} is kept informed\.\*\*/);
   assert.match(t, /The house form writes the name in capitals; the sensor matches the name in any case/);
   assert.match(t, /\*\*Nothing needed from you\.\*\*/);
 });

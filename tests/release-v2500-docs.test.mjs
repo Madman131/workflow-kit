@@ -17,7 +17,7 @@ const TMPL = "templates/OWNER_COMMS.md.tmpl";
 const O = "{{OWNER_NAME}}";
 const BASE = "64061e29f7475f863bae91ee859ddb46bf9ef910";
 const note = () => { const r = flat("README.md"); return r.slice(r.indexOf("## What's new in v2.50.0"), r.indexOf("## What's new in v2.49.0")); };
-const rule = (n) => { const t = flat(TMPL); return n === 8 ? t.slice(t.indexOf("8. **Questions and recommendations never blend in"), t.indexOf("9. **A wall of text")) : t.slice(t.indexOf("10. **Keep "), t.indexOf("shorthand — THEIRS")); };
+const rule = (n) => { const t = flat(TMPL); return n === 8 ? t.slice(t.indexOf("8. **Questions and recommendations never blend in"), t.indexOf("9. **A wall of text")) : t.slice(t.indexOf("10. **How "), t.indexOf("shorthand — THEIRS")); };
 
 test("version is 2.50.0 everywhere", () => {
   assert.equal(read("VERSION").trim(), "2.50.0");
@@ -73,7 +73,7 @@ const RULE8 = [
 
 test("rule 10 carries every sentence of the approved text, in order, with the name and pronouns generalised", () => {
   const r10 = rule(10);
-  assert.ok(r10.startsWith(`10. **Keep ${O} informed: the checklist while you work, one report when you stop for them.**`));
+  assert.ok(r10.startsWith(`10. **How ${O} is kept informed.**`));
   let at = 0;
   for (const s of RULE10) { const i = r10.indexOf(s, at); assert.ok(i >= 0, `present, in order: ${s}`); at = i + s.length; }
   assert.equal((read(TMPL).match(/^10\. /gm) || []).length, 1);
@@ -135,7 +135,7 @@ test("init leaves {{DEPLOY_STEP}} as a visible placeholder and names it in the p
     assert.match(readFileSync(path.join(dir, "core", "BINDINGS.md"), "utf8"), /## Deploy step \(what "mpd" covers\)\n\{\{DEPLOY_STEP\}\}/);
     assert.match(r.stdout + r.stderr, /core\/BINDINGS\.md \{\{DEPLOY_STEP\}\} — what runs after a merge, measured from this repo/);
     const owner = readFileSync(path.join(dir, "core", "OWNER_COMMS.md"), "utf8");
-    assert.match(owner, /^10\. \*\*Keep Alex informed: the checklist while you work, one report when you stop for them\.\*\*/m);
+    assert.match(owner, /^10\. \*\*How Alex is kept informed\.\*\*/m);
     assert.match(owner, /Alex gives an instruction and walks away\./);
     assert.doesNotMatch(owner, /\{\{OWNER_NAME\}\}/);
   } finally { rmSync(dir, { recursive: true, force: true }); rmSync(prompts, { recursive: true, force: true }); }
