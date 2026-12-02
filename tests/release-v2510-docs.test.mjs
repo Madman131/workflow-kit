@@ -42,7 +42,7 @@ test("the doctrine says a Claude seat's effort is what was requested, and a self
   const i = g.indexOf("A CLAUDE SEAT'S EFFORT IS WHAT THE HARNESS REQUESTED");
   assert.ok(i > 0, "the GATES bullet exists");
   const b = g.slice(i, g.indexOf("**`max` and `ultra` are NOT standing defaults", i));
-  for (const must of ["NEVER EVIDENCE", "`requested: <value> via <agent file | Agent parameter>`", "`reported:`", "workflow-kit's `scripts/probe-seat-effort.mjs`", "workflow-kit's `docs/SEAT_EFFORT_PROBE.md`",
+  for (const must of ["NEVER EVIDENCE", "`requested: <value> via <agent file | Agent parameter | CLI --effort flag>`", "`reported:`", "workflow-kit's `scripts/probe-seat-effort.mjs`", "workflow-kit's `docs/SEAT_EFFORT_PROBE.md`",
     "overrides the file", "INHERITS the spawning session's effort", "`cold-reviewer` seat file binds `effort: high`", "`frontier-consult` seat file binds `effort: xhigh`", "passes `effort` on the Agent call", "host not probed", "Not proven"])
     assert.ok(b.includes(must), `GATES bullet names ${must}`);
   // the doctrine adopters carry must never name a kit-only file bare
@@ -52,7 +52,7 @@ test("the doctrine says a Claude seat's effort is what was requested, and a self
   assert.match(flat("core/REVIEW.md"), /concrete model\/effort \(Claude: requested, never self-reported\)/);
   assert.match(flat("skills/orchestrate/CHIP_BRIEF.md"), /silently substituting\.\*\* \(Claude: requested, never self-reported\.\)/);
   assert.match(flat("skills/orchestrate/RUNG_ZERO.md"), /a Claude seat's: requested via file or parameter, never self-reported/);
-  assert.match(flat("templates/BINDINGS.md.tmpl"), /A Claude seat's effort is what was requested, never its own word for it \(log `requested: <value> via <agent file \| Agent parameter>`; its own word is `reported:`, never the effort/);
+  assert.match(flat("templates/BINDINGS.md.tmpl"), /A Claude seat's effort is what was requested, never its own word for it \(log `requested: <value> via <agent file \| Agent parameter \| CLI --effort flag>`; its own word is `reported:`, never the effort/);
 });
 
 test("the probe script refuses to pretend: a missing claude is exit 2, and it names the cases and the mock", () => {
@@ -70,7 +70,7 @@ test("the probe script refuses to pretend: a missing claude is exit 2, and it na
 
 test("the receipt records the measurement and what it does not prove", () => {
   const d = flat("docs/SEAT_EFFORT_PROBE.md");
-  for (const must of ["Claude Code 2.1.312", "`output_config.effort`", "claude-opus-5-5", "claude-fable-5-2", "the parameter wins", "INHERITED from the spawning session", "Does not prove",
+  for (const must of ["Claude Code 2.1.312", "`output_config.effort`", "claude-opus-5-5", "claude-fable-5-2", "the parameter wins", "`--effort` sets the session's effort (proven through inheritance, CLI only)", "`via CLI --effort flag`", "INHERITED from the spawning session", "Does not prove",
     "that the API serves the requested effort", "node scripts/probe-seat-effort.mjs"])
     assert.ok(d.includes(must), `receipt names ${must}`);
 });
@@ -79,7 +79,7 @@ test("the release note states the finding, the binding, the record rule, the ado
   const r = flat("README.md");
   const n = r.slice(r.indexOf("## What's new in v2.51.0"), r.indexOf("## What's new in v2.50.0"));
   assert.ok(n.length > 400, "the v2.51.0 note exists");
-  for (const must of ["scripts/probe-seat-effort.mjs", "docs/SEAT_EFFORT_PROBE.md", "`effort: high`", "`effort: xhigh`", "inherits the spawning session's effort", "`requested: <value> via <agent file | Agent parameter>`",
+  for (const must of ["scripts/probe-seat-effort.mjs", "docs/SEAT_EFFORT_PROBE.md", "`effort: high`", "`effort: xhigh`", "inherits the spawning session's effort", "`requested: <value> via <agent file | Agent parameter | CLI --effort flag>`",
     "`reported:`", "Byte-copy the two seat files", "SIZE MISMATCH"]) assert.ok(n.includes(must), `note names ${must}`);
   assert.match(r, /\| long complete v2\.50\.0 report answering a short question \| block, "SIZE MISMATCH" \| pass \| pass \| pass \|/);
 });

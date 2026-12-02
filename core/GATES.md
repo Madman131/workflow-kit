@@ -293,7 +293,7 @@ more of the leaned-on family than it did; the verdict records the active binding
 
 - **A CLAUDE SEAT'S EFFORT IS WHAT THE HARNESS REQUESTED, PROVEN FROM OUTSIDE THE SEAT; A SEAT'S OWN WORD FOR IT IS NEVER EVIDENCE.**
   A seat cannot read its own effort (measured: seats passed `high` called themselves "low" or "not shown"). So a gate
-  record logs a Claude seat's effort as `requested: <value> via <agent file | Agent parameter>`, and anything the seat
+  record logs a Claude seat's effort as `requested: <value> via <agent file | Agent parameter | CLI --effort flag>`, and anything the seat
   says about itself as `reported:`, never as the effort. What is proven (workflow-kit's `scripts/probe-seat-effort.mjs`, receipt
   workflow-kit's `docs/SEAT_EFFORT_PROBE.md`, Claude Code 2.1.312 CLI, read off the seat's own API request): an agent file's
   `effort:` is requested as written; the Agent tool's `effort` parameter overrides the file; with neither, the seat INHERITS the
