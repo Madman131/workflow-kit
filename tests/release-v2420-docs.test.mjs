@@ -62,10 +62,12 @@ test("core/README names no adopter's files, gives the STATE fallback, and keeps 
   assert.ok(!/`core\/README\.md` names `docs\/PIL_ARCHITECTURE/.test(flat("PORTABILITY.md")), "PORTABILITY no longer lists core/README.md as carrying origin names");
 });
 
-test("the sensor header states the closing-label rule and that relay recognition is deferred", () => {
+// v2.50.0 re-pin: trigger (c) (the closing-label rule, and its deferred relay recognition) is removed; the header says so and why.
+test("the sensor header states that trigger (c) is retired and why", () => {
   const h = read("hooks/sensor-stop-notice.mjs");
-  assert.match(h, /A relayed Owner answer is NOT recognised \(deferred until a Codex relay rollout is observed\)/);
-  assert.match(h, /label that carries text/);
+  assert.match(h, /\(c\) REMOVED \(v2\.50\.0\)/);
+  assert.match(h, /is the waiting stop the rule asks for/);
+  assert.doesNotMatch(h, /A relayed Owner answer is NOT recognised|label that carries text/, "no live description of the retired closing-label rule");
 });
 
 test("the README note names what ships and not what was dropped, and the older Upgrading bullets are unchanged", () => {

@@ -22,22 +22,22 @@ test("orchestrate SKILL carries no-silent-stop and the Owner action staying last
   const s = flat("skills/orchestrate/SKILL.md");
   assert.match(s, /\*\*No silent stop:\*\* a PM ending a turn with work owed first sends its Architect `STOP:` reason, next action, who must act/);
   assert.match(s, /Architect's one-shot idle subscription/);
-  assert.match(s, /an Owner pause gets one notice, then quiet/);
+  assert.match(s, /once reported, an Owner pause is quiet; a new blocker or risk is a report/);
   assert.match(s, /never only an async question tool/);
-  // v2.49.0: the ask goes under `## Needs you`; the "re-listed only when something changed" clause moved out of the SKILL (rule 8 lists every open ask at every stop).
-  assert.match(s, /An Owner ask goes in the final message's `## Needs you` \(rules 8, 10\), never only an async question tool\./);
+  // v2.50.0: a stop that only waits writes no report (rule 10); the ask goes in the report's `## Needs you`.
+  assert.match(s, /An Owner ask goes in the report's `## Needs you` \(rules 8, 10\), never only an async question tool\./);
   assert.doesNotMatch(s, /re-listed only when something changed/);
   assert.match(s, /ask routing: `core\/REVIEW\.md` § External gate/);
 });
 
 test("OWNER_COMMS rule 8 keeps the outstanding Owner action last and bounds the licence", () => {
   const t = flat("templates/OWNER_COMMS.md.tmpl");
-  // D-267 (Owner ruling): the "EVERY later final response ENDS with that exact action" repeat clause stays gone. v2.49.0 re-pin: the
-  // no-change line and the open-asks rule are now rule 10's last paragraph and rule 8's "One wording" bullet.
-  assert.match(t, /If nothing changed since your last message, write the divider and one line, with no other part: \*\*No change since my last message\.\*\*/);
-  assert.match(t, /\*\*One wording\.\*\* List every open ask at every stop, copied word for word, never a vague "the blocker remains" pointer/);
-  assert.match(t, /A turn with nothing new is the divider and one line \(rule 10\)\./);
-  assert.doesNotMatch(t, /stays silent where the host allows it/, "D-384: a turn with nothing new is the divider and one line");
+  // D-267 (Owner ruling): the "EVERY later final response ENDS with that exact action" repeat clause stays gone. v2.50.0 re-pin: a turn with
+  // nothing new writes no report (rule 10 section 1), and rule 8 lists every open ask once, NEW first, in each report.
+  assert.match(t, /A turn that stops only to wait on your own work \(a builder, a review, a test run, another thread\), or has nothing new for \{\{OWNER_NAME\}\}, updates the checklist and writes no update sentences/);
+  assert.match(t, /List every open ask once, NEW asks first, each tagged \*\*NEW\*\* or \*\*open since <time>\*\*\./);
+  assert.doesNotMatch(t, /No change since my last message|A turn with nothing new is the divider and one line/, "v2.50.0: a quiet turn is the checklist, not a one-line report");
+  assert.doesNotMatch(t, /stays silent where the host allows it/);
   assert.doesNotMatch(t, /Re-list an open ask only when something changed/, "the old repeat limit contradicts the new layout");
   assert.doesNotMatch(t, /EVERY later final response ENDS/, "the old repeat clause is gone");
   assert.match(t, /no licence to re-issue tool prompts, retry a rejected transmission or widen an authorization/i);

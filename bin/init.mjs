@@ -1962,6 +1962,10 @@ function main() {
   for (const tok of remainingTokens.get("core/OWNER_COMMS.md") || []) {
     log(`     · core/OWNER_COMMS.md {{${tok}}} — ${OWNER_TOKEN_HELP[tok] || "complete it"}`);
   }
+  // v2.50.0: {{DEPLOY_STEP}} is the one BINDINGS placeholder an Owner's "mpd" go-ahead reads, so it is named here too.
+  if ((remainingTokens.get("core/BINDINGS.md") || []).includes("DEPLOY_STEP")) {
+    log(`     · core/BINDINGS.md {{DEPLOY_STEP}} — what runs after a merge, measured from this repo ("nothing deploys" is a valid answer); an "mpd" go-ahead covers it`);
+  }
   // SELF-NUMBERING. One item is conditional (the Codex lane can be skipped), and a hand-numbered
   // list either repeats a number or leaves a hole the moment that happens — both of which read as
   // "an item is missing" in the one output an adopter follows step by step.
@@ -2024,8 +2028,9 @@ function main() {
     `mechanical floor that binds every lane. Do not imply otherwise to your team.`,
   );
   item(
-    `The Stop hook guard-owner-comms.mjs is a SENSOR that fails OPEN — it nudges a`,
-    `rule-1 miss AFTER the message is already sent, and a clean run proves nothing.`,
+    `The Stop hook guard-owner-comms.mjs is a SENSOR that fails OPEN — it nudges a rule-1 miss (narration, or a short`,
+    `question answered at length; skipped for a message that carries the divider) AFTER the message is already sent, and a clean run proves nothing.`,
+    `It never checks a report's shape, an ask or an Update line; rules 8 and 10 bind on the agent. The Codex sensor checks only (a) and, after an unanswered async ask, (b).`,
     `Never describe it to your team as enforcement. Off switch: WORKFLOW_KIT_COMMS_GUARD=false.`,
   );
 

@@ -1,6 +1,8 @@
-// v2.49.0: the version, the release note, the four-part Owner layout in the OWNER_COMMS template and where each skill points at it,
-// the hook message text, /lane-declare and the warm-resume line. Behaviour is pinned elsewhere: the historical retry in
-// worktree-lane-guard.test.mjs, the canary and `exec` in release-v2480-docs.test.mjs, the hooks in owner-divider.test.mjs and stop-notice.test.mjs.
+// v2.49.0: the release note, the Owner layout in the OWNER_COMMS template and where each skill points at it, /lane-declare and the
+// warm-resume line. v2.50.0 RE-PINNED this file: the four-part layout, permanent numbers and the divider-on-every-final hook text are
+// retired (tests/release-v2500-docs.test.mjs pins the replacement); what v2.49.0 introduced and still holds stays pinned here.
+// Behaviour is pinned elsewhere: the historical retry in worktree-lane-guard.test.mjs, the canary and `exec` in
+// release-v2480-docs.test.mjs, the hooks in owner-divider.test.mjs and stop-notice.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -12,73 +14,53 @@ const words = (p) => read(p).split(/\s+/).filter(Boolean).length;
 const note = () => { const r = flat("README.md"); return r.slice(r.indexOf("## What's new in v2.49.0"), r.indexOf("## What's new in v2.48.1")); };
 const TMPL = "templates/OWNER_COMMS.md.tmpl";
 
-test("version is 2.49.0 everywhere", () => {
-  assert.equal(read("VERSION").trim(), "2.49.0");
-  assert.equal(JSON.parse(read("package.json")).version, "2.49.0");
-  assert.match(read("README.md"), /^# workflow-kit — v2\.49\.0$/m);
+test("the v2.49.0 release note is still in the README (the version stamp itself moves with each release; v2.50.0 pins the current one)", () => {
+  assert.match(read("README.md"), /^## What's new in v2\.49\.0 — one four-part message layout for the Owner, and small repairs$/m);
 });
 
-test("rule 10 is the four-part layout, in order, each part once, with every point of the Owner's section", () => {
+test("rule 10 is one rule, with the literal one-line divider and the empty-section line (its four parts were replaced in v2.50.0)", () => {
   const raw = read(TMPL), t = flat(TMPL);
-  const rule10 = t.slice(t.indexOf("10. **Lay out every message in four parts.**"), t.indexOf("shorthand — THEIRS"));
-  const parts = ["**1. Progress notes.**", "**2. The divider, then the summary.**", "**3. A `---` line, then `## Needs you`.**", "**4. A `---` line, then `## Compliance check`.**"].map((h) => rule10.indexOf(h));
-  assert.ok(parts.every((n) => n >= 0) && parts.every((n, i) => i === 0 || n > parts[i - 1]), "the four parts appear in the fixed order");
   assert.equal((raw.match(/^10\. /gm) || []).length, 1);
-  assert.match(raw, /^ {3}\*{7}INFORMATION FOR \{\{OWNER_NAME\}\}\*{8}$/m, "the literal one-line divider");
-  for (const phrase of [
-    "Assume they are never read, so every question and every fact {{OWNER_NAME}} needs goes below it.",
-    "summarise what happened in at most five bullets: outcomes in a layman's words, with the point of each bullet in **bold**.",
-    "Include anything still true that they must keep in mind. The summary states; it asks nothing, because the asks come next.",
-    "Every ask lives here, and only here, written as rule 8 says. With no asks, the section is one line: **Nothing needed from you.**",
-    "It is the very last thing in the message, so {{OWNER_NAME}} can see the screen was run.",
-    "each one plain sentence about this turn's work and asks",
-    "- **Rule #1:** the harm or need this addresses. - **KISS / Root cause:** why this is the smallest fix for the cause. - **Zoom Out:** why it is worth the cost, and where it stops.",
-    "When a check differs between asks, start its line with the ask's number. A check that fails says so.",
-    "leave out commit numbers, branch, chip and seat names. The Rule #1 / KISS / Zoom Out screen appears only in part 4. A commit number appears only inside a line they must paste.",
-    "answers in the thread they are reading, and that thread carries the answer onward. Send them to another thread only when the app refuses a relayed answer; then name the thread and give one line to paste.",
-    "If the app adds a next-step box, its question is one ask's text copied word for word.",
-    "If nothing changed since your last message, write the divider and one line, with no other part: **No change since my last message.**",
-  ]) assert.ok(rule10.includes(phrase), phrase);
+  assert.doesNotMatch(raw, /^11\. /m);
+  assert.match(raw, /^ {5}\*{7}INFORMATION FOR \{\{OWNER_NAME\}\}\*{8}$/m, "the literal one-line divider");
+  assert.ok(t.includes("Every ask lives here, and only here, written as rule 8 says."));
+  assert.ok(t.includes("**Nothing needed from you.**"));
   for (const gone of ["**Status**", "What happened**", "What you need to know", "What I need from you", "End every stop with the divider"]) assert.ok(!t.includes(gone), `the four headings are gone: ${gone}`);
 });
 
 test("rule 1, rule 8 and the header agree with rule 10 on a short answer, a quiet turn and what the sensors read", () => {
   const t = flat(TMPL);
-  assert.match(t, /A yes\/no question gets a line or two as its answer, never an inventory: that is the length of the answer inside the summary \(rule 10\), and rule 10's four parts still frame it\./);
+  assert.match(t, /A yes\/no question gets a line or two as its answer, never an inventory: that is the length of the answer in the report's first bullet \(rule 10\)\./);
   assert.doesNotMatch(t, /a line or two and a stop/);
-  assert.match(t, /A turn with nothing new is the divider and one line \(rule 10\)\./);
-  assert.doesNotMatch(t, /stays silent where the host allows it|heartbeat turn/, "a turn with nothing new is never silent");
-  assert.match(t, /in Codex, after an unanswered async ask, trigger \(b\) passes on a rule-8 label anywhere in the message or a bold question under `## Needs you`/);
-  assert.match(flat("PORTABILITY.md"), /\(a rule-8 label anywhere in the message clears it, or a bold question under `## Needs you`\)/);
+  assert.doesNotMatch(t, /A turn with nothing new is the divider and one line/, "v2.50.0: a turn with nothing new writes no report");
+  assert.match(t.replace(/ > /g, " "), /ask made through the async question tool also reached a report: its final holds the divider line or a `## Needs you` heading \(b\)/);
+  assert.match(flat("PORTABILITY.md"), /after an unanswered `request_user_input_async` ask the final must hold a divider line \(name-agnostic\) or a `## Needs you` heading anywhere in its text/);
   for (const f of ["templates/CLAUDE.md.tmpl", "templates/AGENTS.md.tmpl"]) {
     assert.match(flat(f), /a heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 10\./, f);
     assert.doesNotMatch(flat(f), /heartbeat that arrives anyway follows `core\/OWNER_COMMS\.md` rule 8/, f);
   }
   const g = read("hooks/guard-owner-comms.mjs");
-  assert.match(g, /a yes\/no question gets a line or two as its answer inside the summary \(rule 10's four parts still frame it\), never an inventory/);
+  assert.match(g, /a yes\/no question gets a line or two as its answer in the report's first bullet \(rule 10\), never an inventory/);
   assert.doesNotMatch(g, /a line or two and a stop, never an inventory/);
   assert.match(flat("skill-shims/codex/lane-declare.md"), /binds only where `core\.hooksPath` is armed; a fresh clone does not inherit it/);
   assert.doesNotMatch(flat("skill-shims/codex/lane-declare.md"), /always binds/);
 });
 
-test("rule 8 is the ask rule: one ask, permanent numbers, one wording, two labels, and what it kept", () => {
+test("rule 8 is the ask rule: what v2.49.0 introduced and v2.50.0 kept (the permanent-number and one-wording bullets are gone)", () => {
   const t = flat(TMPL), r8 = t.slice(t.indexOf("8. **Questions and recommendations never blend in"), t.indexOf("9. **A wall of text"));
   for (const phrase of [
     "every ask lives in `## Needs you` (rule 10), and only there.",
     "routine delegated actions proceed without asking",
-    "**One ask** is a bold plain question, the exact reply to type, and one line of why that carries your recommendation. Letter its options a), b), c).",
     "Recommend decline or defer if the principles argue against the action. An exact packet link may supplement the ask, never replace it.",
-    "**Numbers are permanent.** An ask keeps its number in this thread until {{OWNER_NAME}} answers it. A new ask takes the next unused number.",
-    "**One wording.** List every open ask at every stop, copied word for word",
-    "`**AUTHORIZATION NEEDED:**` opens an ask for a go-ahead only {{OWNER_NAME}} can give (a push, money, credentials, anything irreversible). Say in plain words what a yes allows. They reply `3 yes`.",
+    "`**AUTHORIZATION NEEDED:**` opens an ask for a go-ahead only {{OWNER_NAME}} can give (a push, money, credentials, anything irreversible).",
     "`**ACTION NEEDED:**` opens a step they must take themselves. Put the command or paste line in its own code block.",
     "A defect or missing route in the installed workflow kit is such a step: name the gap, its evidence path and the project action it holds, if any.",
     "These are the only two labels",
     "This is no licence to re-issue tool prompts, retry a rejected transmission or widen an authorization.",
   ]) assert.ok(r8.includes(phrase), phrase);
   for (const gone of ["**QUESTION:**", "**RECOMMENDATION:**", "**DECISION NEEDED:**", "KIT GAP-ACTION NEEDED", "Re-list an open ask only when something changed", "&lt;"]) assert.ok(!t.includes(gone), `retired: ${gone}`);
-  assert.match(t, /The answer still leads, in the first bullet below the divider; rule 10 lays out the message\./);
-  assert.match(t, /No runtime sensor evaluates a message against rule 9, or against rule 10 beyond the divider's presence and one more read:/);
+  assert.match(t, /The answer still leads, in the report's first bullet; rule 10 lays out the message\./);
+  assert.match(t.replace(/ > /g, " "), /\*\*Rules 1 and 10 bind on the agent, not the hook:\*\* no hook checks a report's `Update` line/);
 });
 
 test("the portable skills point at rules 8 and 10 and restate neither", () => {
@@ -92,19 +74,6 @@ test("the portable skills point at rules 8 and 10 and restate neither", () => {
   }
 });
 
-test("the hook message text teaches the four-part layout and no hook text tells an agent to end with an ask or the divider section", async () => {
-  const g = await import("../hooks/guard-owner-comms.mjs");
-  const r = g.dividerReason("Josh");
-  assert.match(r, /laid out as rule 10 says/);
-  assert.match(r, /every still-open ask copied word for word with its recommendation/);
-  assert.doesNotMatch(r, /ENDS with|END with|What happened|What I need from you|DECISION NEEDED/);
-  const s = read("hooks/sensor-stop-notice.mjs");
-  assert.match(s, /The message ends with its Compliance check, not with the ask; the one exception is a turn where nothing changed, which is the divider and the single line \*\*No change since my last message\.\*\*/);
-  assert.doesNotMatch(s, /END the message with it|and END the message|clears only when a line/);
-  // No logic change: the label pattern still accepts the older labels.
-  assert.match(s, /\(\?:AUTHORIZATION NEEDED\|DECISION NEEDED\|KIT GAP-ACTION NEEDED\|ACTION NEEDED\|QUESTION\)\\b\/m;/);
-});
-
 test("lane-declare says whose declaration the guard reads, within its budget", () => {
   const b = flat("skills/lane-declare/SKILL.md");
   assert.match(b, /reads `\.claude\/task-lane\.json` of the checkout that \*\*OWNS\*\* each target\. From any project dir, a write into a `git worktree` of this repo needs THAT worktree's and is ledgered there\./);
@@ -114,9 +83,9 @@ test("lane-declare says whose declaration the guard reads, within its budget", (
   assert.match(b, /no ledger row/);
   assert.ok(words("skills/lane-declare/SKILL.md") <= 350);
   assert.match(b, /`T3` is accepted mechanically; proving its lineage is doctrine\. A missing or invalid tier blocks: `malformed` for `in-thread`, `exempt-tier-missing` for `exempt`\./);
-  assert.match(flat("skills/humanize/BULLET.md"), /1\. the one-sentence answer, first line of the message \(rule 1\);/, "the six-item list names no bullet: the lone-bullet exception is stated once");
-  assert.equal((flat("skills/humanize/BULLET.md").match(/first bullet/g) || []).length, 1, "stated once");
-  assert.match(flat("skills/humanize/BULLET.md"), /in the rule 10 summary \(`core\/OWNER_COMMS\.md`\) the first bullet IS that answer sentence, even alone\./);
+  assert.match(flat("skills/humanize/BULLET.md"), /1\. the one-sentence answer: the report's first bullet \(rule 10\), else the first line \(rule 1\);/, "the six-item list names no bullet: the lone-bullet exception is stated once");
+  assert.equal((flat("skills/humanize/BULLET.md").match(/first bullet IS/g) || []).length, 1, "the lone-bullet exception is stated once");
+  assert.match(flat("skills/humanize/BULLET.md"), /in the rule 10 report \(`core\/OWNER_COMMS\.md`\) the first bullet IS that answer sentence, even alone\./);
   assert.match(flat("skill-shims/claude/lane-declare.md"), /in each checkout you write or commit in/);
   assert.doesNotMatch(flat("skill-shims/claude/lane-declare.md"), /both places it is read/);
 });

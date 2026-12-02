@@ -33,11 +33,12 @@ test("WORKFLOW carries the Owner replacement-design route at the reserved-paths 
   assert.match(w, /That approval closes the core-document gate only; it is never a review or remote-publication GO\./);
 });
 
-test("the stop sensor recognises the label and its forced reply names it", () => {
+// v2.50.0 re-pin: the sensor no longer reads labels at all (trigger (b) is a presence test for a divider line or a `## Needs you` heading), so the v2.41.0
+// label regex is gone; the forced reply points the ask at the report and never teaches a label.
+test("the stop sensor reads no label and its forced reply points the ask at the report", () => {
   const h = read("hooks/sensor-stop-notice.mjs");
-  // The regex is unchanged since v2.41.0 (v2.49.0 changed only the forced reply's words): it still accepts the older labels.
-  assert.match(h, /AUTHORIZATION NEEDED\|DECISION NEEDED\|KIT GAP-ACTION NEEDED\|ACTION NEEDED\|QUESTION/);
-  assert.match(h, /the async-ask reason clears with a bold question under `## Needs you` \(its bold text holds a \\"\?\\"; \\"Nothing needed from you\\" does not count\) or a line opening with a rule-8 label; the earlier-ask reason clears with the Owner divider \(rule 10\)/);
+  assert.doesNotMatch(h, /AUTHORIZATION NEEDED\|DECISION NEEDED\|KIT GAP-ACTION NEEDED|LABEL_LINE|hasLabel/);
+  assert.match(h, /An Owner ask belongs in your report \(core\/OWNER_COMMS\.md rules 8 and 10\)/);
   assert.doesNotMatch(h, /\*\*QUESTION:\*\*, \*\*KIT GAP-ACTION NEEDED:\*\* or \*\*AUTHORIZATION NEEDED\*\*/, "the forced reply no longer teaches the retired labels");
 });
 

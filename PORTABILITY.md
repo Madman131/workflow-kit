@@ -35,10 +35,10 @@ The Codex column is not the Claude column. Read the qualifier in it as part of t
 | `guard-lane-authoring` (declaration before a code write) | **enforced** | **enforced — only once hook trust is granted** | not enforced |
 | `guard-gate-ladder` (surfaces the tier's ladder; sensor) | **enforced** | **enforced — only once hook trust is granted** | not enforced |
 | `.githooks/pre-commit` (declaration, at commit) | **enforced** | **enforced** | **enforced** |
-| `guard-owner-comms` (Stop; comms nudge, and since v2.46.0 the rule-10 divider) — **sensor, fails OPEN** | *nudge only* | *installed, NOT registered* | not present |
+| `guard-owner-comms` (Stop; comms nudge: rule 1's narration and size, skipped for a message that carries the rule-10 divider; since v2.50.0 it asks no message for a divider and never shapes a report) — **sensor, fails OPEN** | *nudge only* | *installed, NOT registered* | not present |
 | `sensor-token-ledger` (Stop; token telemetry to `.claude/metrics/tokens.jsonl`) — **sensor, fails OPEN** | *telemetry only* | *installed, NOT registered* (this kit has not adapted it to the observed Codex Stop payload) | not present |
 | `sensor-context-pressure` (PreToolUse write; names the digest as owed) — **sensor, fails OPEN** | *nudge only* | *installed, NOT registered* (not adapted for Codex; the observed Codex Stop payload does carry `transcript_path`) | not present |
-| `sensor-stop-notice` (Stop; blocks ONCE so a PM stop reaches its Architect, an Owner ask reaches the Owner under the rule-10 layout and, since v2.46.0, an Owner-facing final carries the rule-10 divider) — **sensor, fails OPEN** | *not registered* | **registered (v2.40.0); only once hook trust is granted** | not present |
+| `sensor-stop-notice` (Stop; blocks ONCE so a PM stop reaches its Architect and, since v2.50.0, an ask made only through the async question tool reaches a report: the final must hold a divider line or a `## Needs you` heading; presence only, a waiting stop is never nudged) — **sensor, fails OPEN** | *not registered* | **registered (v2.40.0); only once hook trust is granted** | not present |
 
 The formula for the Codex write guards, in full, because every word of it is load-bearing:
 **installed · fail-closed by design · INERT unless your Codex run carries hook trust.**
@@ -320,13 +320,12 @@ context-pressure sensor.** The Codex `Stop` payload WAS observed (codex-cli 0.15
 `decision:"block"` with a `reason` continues the turn and the reason arrives as a user message
 (`<hook_prompt …>`); the continuation's own Stop carries `stop_hook_active:true`; trust is recorded per
 `hooks.json` entry and an untrusted hook is skipped silently. Only `sensor-stop-notice` is registered against
-it, because only its transcript shapes were also observed in real rollouts (the three triggers are in the
+it, because only its transcript shapes were also observed in real rollouts (the two triggers, (a) and (b), are in the
 hook's header). The other Stop sensors install and stay unregistered — the file installs, the two hook trees
 are byte-identical by construction — until each is adapted to the observed payload. **Not coded in
 `sensor-stop-notice`, because no transcript shape was observed:** the "Owner-ended final close" exemption (a
 final close gets one nudge like any stop), whether Stop fires for a subagent and any `agent_id`/`agent_type` on a Stop payload (the subagent exemption is a guess that fails open; block-once bounds it), and a scheduled heartbeat turn (if a heartbeat arrives as a plain
-user message the sensor reads it as an Owner message, so its "ask stays last" trigger stays silent for that
-turn). Since v2.42.0 that trigger needs the closing label to carry text, and a relayed Owner answer is NOT recognised (NB-K2(ii) is deferred until a Codex relay rollout is observed): only an Owner message answers an ask. Registering the sensor adds a `.codex/hooks.json` entry, so every adopter owes the Codex hook re-trust
+user message the sensor reads it as an Owner message, which answers an outstanding async ask). A relayed Owner answer is NOT recognised (NB-K2(ii) is deferred until a Codex relay rollout is observed): only an Owner message answers an ask. Registering the sensor adds a `.codex/hooks.json` entry, so every adopter owes the Codex hook re-trust
 (FM-40). (An earlier version of this paragraph had understated the list since v2.2.0, naming the write
 guards and the gate-ladder sensor while omitting the two `apply_patch` sensors that release registered; the
 generated registration was right and the description of it was not.)
@@ -517,14 +516,15 @@ this document. Three separate reasons it cannot enforce anything:
    and shown. Blocking does not retract it — it forces an *additional* message. The Owner sees the
    over-long answer and then a corrected one. That round-trip *is* the benefit, and it is also the
    ceiling: the bad message was still sent.
-3. **It is dormant until armed, and only ever samples two failure modes.** With `{{OWNER_NAME}}`
-   unfilled it allows unconditionally. Armed, it checks two things — narration in the closing message,
-   and a short question answered past ~350 words of prose — out of nine rules. Rules 2 through 6 are
-   not mechanically checkable and are not checked. Two others **are** checkable in principle and are
-   not checked either: rule 8 (an ask must be bolded, bulleted and labeled) — a Stop hook can see
-   whether a question mark outside a fence sits on an unbolded line — and rule 9 (a long message with
-   no bullet or table in it). Do not read the two cases as one: five rules are out of reach, two are
-   merely unbuilt.
+3. **It is dormant until armed, and it samples two failure modes.** With `{{OWNER_NAME}}` unfilled it allows
+   unconditionally. Armed, it checks two things — narration in the closing message, and a short question
+   answered past ~350 words of prose — out of ten rules, and skips both for a message that carries the
+   rule-10 divider. Rules 2 through 6 are not mechanically checkable and are not checked. Two others
+   **are** checkable in principle and are not checked either: rule 8 (since v2.50.0 an ask is a bold plain
+   question under `## Needs you`, and only `**AUTHORIZATION NEEDED:**` and `**ACTION NEEDED:**` carry
+   labels) and rule 9 (a long message with no bullet or table in it); rule 10 (the checklist and the
+   report) is deliberately not shape-checked either, see the paragraph below. Do not read these cases as
+   one: five rules are out of reach, three are merely unbuilt or unbuilt on purpose.
 
 **Which of the Owner's words got a mechanism, and which got only doctrine.** The rules this sensor
 serves came from an Owner who asked for three things — *keep it succinct · avoid walls of text · use
@@ -561,22 +561,7 @@ it catches nothing at all. **Saying
 "the sensor was extended" without this paragraph would imply the complaint was mechanized. It was
 not** — which is the claim-inflation this document exists to refuse.
 
-**Rule 10, the divider (v2.46.0), is a third check, and it is presence only. Since v2.49.0 rule 10 is the whole four-part layout (progress notes, the divider and summary, `## Needs you`, `## Compliance check`); the divider is the only part the Claude guard looks for, and in Codex trigger (b) also reads `## Needs you` after an unanswered async ask (a rule-8 label anywhere in the message clears it, or a bold question under `## Needs you`).** The Owner reads only what
-is below the one-line divider `*******INFORMATION FOR <OWNER>********` in a turn's LAST message (the earlier two-line form is still accepted in v2.46.0 only). In Claude this
-hook blocks once when the final message has no such divider; it never inspects the form, so a fenced or
-wrong section passes, and it proves nothing about what the section says. It is dormant without a completed
-Owner contract and allows on every doubt. It runs only on a main-session `Stop` payload (`hook_event_name`
-`"Stop"`, no `agent_id`, an explicit `stop_hook_active:false`, a string `last_assistant_message`); a
-`--agent` main session sends `agent_type` WITHOUT `agent_id` (observed) and is checked. Known residuals: a
-headless `claude -p` run in an adopter prints the follow-up as its result, and a stop while background agents run is a stop and
-gets one nudge. In Codex the same check runs inside `sensor-stop-notice.mjs` (the contract and the
-predicate are loaded from the sibling `guard-owner-comms.mjs`; without it only this check is skipped), and
-it runs only for `source` `vscode` or `cli` and skips headless `codex exec` seats (`-o` keeps the
-last message), `mcp` and unknown sources, Claude's codex plugin (`originator:"Claude Code"`), a rollout with no
-`session_meta`, and a non-`"user"` `thread_source`; it reads the contract at `--project-dir`; its "ask stays last"
-trigger (c) applies only to a final with NO divider (the Owner's own once a contract loads; a final with one is governed by rule 10,
-which since v2.49.0 lays the whole message out in four parts and ends it with the Compliance check, so a correct final never "ends with a label"), and when (d) blocks in the same stop (c)'s reason is dropped; a Codex subagent's shape is unobserved. Off switch for this check in both
-lanes: `WORKFLOW_KIT_OWNER_DIVIDER="false"`.
+**Rule 10 (v2.50.0): the hooks check presence only and never shape a report.** Rule 10 keeps the Owner informed by the thread's checklist while work runs and by ONE report when the thread stops for them (the divider `*******INFORMATION FOR <OWNER>********`, an `Update <n> · <time> · …` line, a recap, then `---` and `## Needs you`). Versions v2.46.0 to v2.49.0 asked every final for the divider, and an earlier v2.50.0 build tried to read the report's shape (its `Update` line, its `## Needs you`, its asks, fences, tags, wrapped bold); two cold reviews found the same family of false nudges and misses in that parsing, so it was removed rather than repaired. What is left, all of it fail OPEN: **Claude** (`guard-owner-comms.mjs`) runs rule 1's narration and size checks on the Stop payload's own `last_assistant_message` (an empty one is an empty final), and skips both for a message that carries the divider (`hasOwnerDivider`), so a long correct report is never nudged; it asks no message for a divider. **Codex** (`sensor-stop-notice.mjs`) keeps trigger (a) (a delegation that arrived this turn needs a message back to its thread) and trigger (b): after an unanswered `request_user_input_async` ask the final must hold a divider line (name-agnostic) or a `## Needs you` heading anywhere in its text, fenced or not, or it blocks once; trigger (c) and the divider check (d) are removed, and the sensor no longer reads the guard, the Owner contract or `session_meta`. **Known limits:** a stop that asks something with no report is caught nowhere except by (b); no report shape is checked in either lane; a plain-prose question with no label and no `## Needs you` passes unseen; (b) is satisfied by a fenced or bare divider or `## Needs you` heading, not by a blockquoted one (`> ## Needs you`), and it misses a two-line divider with Windows line endings and `## Needs you ##` (banked). A Stop hook cannot retract the message already shown, so each block asks for one follow-up that stands on its own. It runs only on a main-session `Stop` payload with an explicit `stop_hook_active:false` and allows on every doubt; a `--agent` main session sends `agent_type` WITHOUT `agent_id` (observed) and is checked in Claude. `WORKFLOW_KIT_OWNER_DIVIDER` switched only the removed divider check and is ignored.
 
 What binds the agent is the **prose in `core/OWNER_COMMS.md`**, exactly as with every other method
 doc. The sensor catches one habitual miss, late, sometimes. Off switch:
