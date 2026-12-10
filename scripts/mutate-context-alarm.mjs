@@ -33,6 +33,7 @@ const M = [
   ["history resets at every event (no state kept)", "return o.st || { fired: 0", "return { fired: 0"],
   ["Stop falls back to the saved banner when the transcript is unreadable", "if (!o) return ALLOW();", "if (!o) { const s0 = readState(loc.stateFile); if (s0 && s0.fired > (s0.surfaced || 0) && typeof s0.banner === \"string\") { process.stdout.write(JSON.stringify({ decision: \"block\", reason: s0.banner })); process.exit(0); } return ALLOW(); }"],
   ["a nested synthetic-model field drops the record (raw-line match)", 'try { const e = JSON.parse(line); return !!(e && e.message && e.message.model === "<synthetic>"); } catch { return false; }', 'return /"model"\\s*:\\s*"<synthetic>"/.test(line);'],
+  ["a newly discovered Stop level blocks even when the block cannot be recorded", "if (!writeState(loc.stateDir, loc.stateFile, { ...next, blocked: o.level })) return ALLOW();", "writeState(loc.stateDir, loc.stateFile, { ...next, blocked: o.level });"],
   ["abs warn env override ignored", 'absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS", 150_000)', "150_000"],
   ["abs hard env override ignored", 'absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_HARD_TOKENS", 180_000)', "180_000"],
   ["malformed abs override parsed loosely", 'const v = /^\\d+$/.test(raw) ? Number(raw) : NaN;\n  return Number.isSafeInteger', 'const v = parseInt(raw, 10);\n  return Number.isSafeInteger'],

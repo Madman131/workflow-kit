@@ -121,11 +121,13 @@ console.log("by size",JSON.stringify(agg(x=>x.tok<250000?"200-250":x.tok<300000?
           if (hasHook) { compactionsWithHook++; for (let j = i + 1; j < Math.min(L.length, i + 60); j++) if (isSS(L[j])) { sessionStartAfter++; break; } }
         } else if (o.type === "assistant" && !o.isSidechain && o.message?.usage && o.message.model !== "<synthetic>") prev = ctx3(o.message.usage); }); } }
   const q = (a, x) => a[Math.floor(x * (a.length - 1))].toFixed(2);
+  const f2 = (a, x) => (a.length ? a[Math.floor(x * (a.length - 1))].toFixed(2) : "n/a");
   const all = rows.map((r) => r.sh).sort((a, b) => a - b);
-  console.log(`unit check, all ${rows.length} boundaries with a prior main record: shortfall% (positive = sensor LOWER) min ${all[0].toFixed(2)} median ${q(all, 0.5)} p90 ${q(all, 0.9)} p99 ${q(all, 0.99)} max ${all[all.length - 1].toFixed(2)}`);
+  if (!all.length) console.log("unit check: no boundary has a prior main record; nothing to compare");
+  else console.log(`unit check, all ${rows.length} boundaries with a prior main record: shortfall% (positive = sensor LOWER) min ${all[0].toFixed(2)} median ${f2(all, 0.5)} p90 ${f2(all, 0.9)} p99 ${f2(all, 0.99)} max ${all[all.length - 1].toFixed(2)}`);
   const near = rows.filter((r) => r.trig === "auto" && r.pre < 400000).map((r) => r.sh).sort((a, b) => a - b);
-  console.log(`unit check, auto compactions below 400k (the cohort the 180k line must beat): n=${near.length} shortfall% min ${near[0].toFixed(2)} median ${q(near, 0.5)} p90 ${q(near, 0.9)} max ${near[near.length - 1].toFixed(2)}; sensor higher than the app: ${near.filter((x) => x < 0).length}`);
+  console.log(`unit check, auto compactions below 400k (the cohort the 180k line must beat): n=${near.length} shortfall% min ${near.length ? near[0].toFixed(2) : "n/a"} median ${f2(near, 0.5)} p90 ${f2(near, 0.9)} max ${near.length ? near[near.length - 1].toFixed(2) : "n/a"}; sensor higher than the app: ${near.filter((x) => x < 0).length}`);
   const edge = rows.filter((r) => r.pre >= 900000).map((r) => r.sh).sort((a, b) => a - b);
-  console.log(`unit check, window-edge compactions (preTokens 900k or more): n=${edge.length} shortfall% median ${q(edge, 0.5)} max ${edge[edge.length - 1].toFixed(2)} (a large user/tool block landed after the last assistant record)`);
+  console.log(`unit check, window-edge compactions (preTokens 900k or more): n=${edge.length} shortfall% median ${f2(edge, 0.5)} max ${edge.length ? edge[edge.length - 1].toFixed(2) : "n/a"} (INFERRED cause: a large user/tool block landed after the last assistant record; not measured)`);
   console.log(`SessionStart hook output record within 60 lines after a compact_boundary: ${sessionStartAfter} of ${compactionsWithHook} compactions in transcripts that carry such a hook`);
 }

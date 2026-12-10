@@ -98,9 +98,9 @@ test("the sensor speaks at the threshold as additionalContext, once per level, a
     // A symlinked transcript path is out of model: silent.
     const linkT = path.join(dir, "link.jsonl"); symlinkSync(transcript, linkT);
     assert.equal(speaks(run({ ...base, session_id: "sess-K", transcript_path: linkT })), false, "symlinked transcript: silent");
-    // A WINDOW CHANGE resets a PERCENT-only history: 120k on a 200k model (60%, below both absolute lines), then the same
-    // session on a 1M model at 520k (a different window; over the absolute hard line) must speak, not be suppressed.
-    // (v2.52.0: the old fixture was 180k, which is itself at the absolute hard line, so it is not a percent-only history.)
+    // A HIGHER level still fires after a window change: a warning at 120k on a 200k model (60%), then the same session on a 1M
+    // model at 520k (over the absolute hard line) is level 2 > 1 and must speak. (History is never reset by a window change;
+    // v2.52.0 moved this fixture from 180k, which is itself level 2, so it would no longer be a higher level.)
     writeFileSync(transcript, usageLine(120_000) + "\n");
     assert.equal(speaks(run({ ...base, session_id: "sess-I" })), true);
     writeFileSync(transcript, usageLine(520_000, "claude-fable-5-20260101") + "\n");
@@ -669,5 +669,16 @@ test("a tool call whose structured input merely contains a synthetic-model field
     const synthetic = JSON.stringify({ type: "assistant", message: { id: "syn2", role: "assistant", model: "<synthetic>", usage: { input_tokens: 0, output_tokens: 0 }, content: [] } });
     writeFileSync(f, usageLine(190_000, M1) + "\n" + synthetic + "\n");
     assert.equal(speaks(t.run(t.ups("b"))), true, "a real synthetic record is skipped");
+  } finally { rmSync(t.dir, { recursive: true, force: true }); }
+});
+
+test("with unwritable state a newly discovered Stop level never blocks, however many Stops see it", () => {
+  const t = rig();
+  try {
+    const f = tpath(t);
+    writeFileSync(f, usageLine(190_000, M1) + "\n");
+    const env = { WORKFLOW_KIT_CONTEXT_STATE_DIR: path.join(t.dir, "t.jsonl", "cannot-be-a-directory") };   // a path under a regular file: mkdir fails
+    for (let i = 0; i < 3; i++) assert.equal(t.run(t.stop("Working."), env).stdout, "", `Stop ${i}: the block could not be recorded, so it is never spent`);
+    assert.equal(JSON.parse(t.run(t.stop("Working.")).stdout).decision, "block", "…and with writable state the same Stop does block once");
   } finally { rmSync(t.dir, { recursive: true, force: true }); }
 });
