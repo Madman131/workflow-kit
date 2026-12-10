@@ -23,20 +23,25 @@ const M = [
   ["boundary identity ignores the timestamp fallback", '(typeof e.timestamp === "string" ? e.timestamp : "")', '""'],
   ["boundary identity is always the same", "if (id) found = { id, end: Math.min(nl + 1, text.length) };", 'if (id) found = { id: "x", end: Math.min(nl + 1, text.length) };'],
   ["first boundary wins instead of the newest", "if (id) found = { id, end: Math.min(nl + 1, text.length) };", "if (id && !found) found = { id, end: Math.min(nl + 1, text.length) };"],
-  ["Stop never measures (newly crossed level ignored)", "if (o && o.tokens > 0 && o.level > 0 && !ev.stop_hook_active && o.level > ((st && st.fired) || 0)) {", "if (false) {"],
+  ["Stop never measures (newly crossed level ignored)", "if (o.tokens > 0 && o.level > 0 && !ev.stop_hook_active && o.level > ((st && st.fired) || 0)) {", "if (false) {"],
   ["Stop repeats at an unchanged level (>= instead of >)", "o.level > ((st && st.fired) || 0)) {", "o.level >= ((st && st.fired) || 0)) {"],
-  ["Stop's new-level block ignores stop_hook_active", "if (o && o.tokens > 0 && o.level > 0 && !ev.stop_hook_active &&", "if (o && o.tokens > 0 && o.level > 0 &&"],
+  ["Stop's new-level block ignores stop_hook_active", "if (o.tokens > 0 && o.level > 0 && !ev.stop_hook_active &&", "if (o.tokens > 0 && o.level > 0 &&"],
   ["Stop's new-level block spends no block", "{ ...next, blocked: o.level }", "{ ...next }"],
-  ["window change clears the absolute history too", "const cap = (v) => Math.min(Number(v) || 0, o.absLevel);", "const cap = (v) => 0;"],
-  ["window change keeps the whole history", "const cap = (v) => Math.min(Number(v) || 0, o.absLevel);", "const cap = (v) => Number(v) || 0;"],
-  ["synthetic records are measured", '.filter((l) => !SYNTHETIC.test(l))', ".filter((l) => true)"],
+  ["synthetic records are measured", '.filter((l) => !isSynthetic(l))', ".filter((l) => true)"],
   ["the tail always drops its first line", "if (buf[0] === 0x0a) return buf.subarray(1).toString(\"utf8\");", "if (false) return \"\";"],
   ["an override that is not a whole thousand is rounded", "const lineText = line % 1000 === 0 ?", "const lineText = true ?"],
+  ["history resets at every event (no state kept)", "return o.st || { fired: 0", "return { fired: 0"],
+  ["Stop falls back to the saved banner when the transcript is unreadable", "if (!o) return ALLOW();", "if (!o) { const s0 = readState(loc.stateFile); if (s0 && s0.fired > (s0.surfaced || 0) && typeof s0.banner === \"string\") { process.stdout.write(JSON.stringify({ decision: \"block\", reason: s0.banner })); process.exit(0); } return ALLOW(); }"],
+  ["a nested synthetic-model field drops the record (raw-line match)", 'try { const e = JSON.parse(line); return !!(e && e.message && e.message.model === "<synthetic>"); } catch { return false; }', 'return /"model"\\s*:\\s*"<synthetic>"/.test(line);'],
   ["abs warn env override ignored", 'absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS", 150_000)', "150_000"],
   ["abs hard env override ignored", 'absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_HARD_TOKENS", 180_000)', "180_000"],
   ["malformed abs override parsed loosely", 'const v = /^\\d+$/.test(raw) ? Number(raw) : NaN;\n  return Number.isSafeInteger', 'const v = parseInt(raw, 10);\n  return Number.isSafeInteger'],
 ];
+const run = () => spawnSync(process.execPath, ["--test", "tests/context-pressure.test.mjs"], { cwd: kit, encoding: "utf8" });
+const failCount = (r) => { const m = /ℹ fail (\d+)/.exec(r.stdout || ""); return m ? Number(m[1]) : -1; };
 let bad = 0;
+const base = run();
+if (base.status !== 0 || failCount(base) !== 0) { console.log(`BASELINE NOT GREEN (status ${base.status}, fail ${failCount(base)}): no mutant can be judged`); process.exit(1); }
 for (const [name, from, to] of M) {
   const pairs = Array.isArray(from) ? from.map((f, i) => [f, to[i]]) : [[from, to]];
   let mutated = orig, setupBad = false;
@@ -47,9 +52,9 @@ for (const [name, from, to] of M) {
   }
   if (setupBad) { bad++; continue; }
   writeFileSync(hook, mutated);
-  const r = spawnSync(process.execPath, ["--test", "tests/context-pressure.test.mjs"], { cwd: kit, encoding: "utf8" });
-  const killed = r.status !== 0;
-  console.log(`${killed ? "KILLED  " : "SURVIVED"} ${name}`);
+  const r = run();
+  const killed = r.status !== 0 && failCount(r) > 0;      // an intended assertion failure, not a spawn error or a crash of the runner
+  console.log(`${killed ? "KILLED  " : "SURVIVED"} ${name}${killed ? ` (${failCount(r)} test(s) red)` : ""}`);
   if (!killed) bad++;
 }
 writeFileSync(hook, orig);

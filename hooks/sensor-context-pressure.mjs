@@ -51,9 +51,9 @@
 // context (a boundary with no later main record is silence, never the stale pre-compact size). A boundary
 // that has scrolled out of the tail resets nothing (the tail's first line is dropped only when it is PARTIAL).
 // Zero-usage `<synthetic>` assistant records (the harness's own error notices) are skipped when measuring.
-// A WINDOW CHANGE (an assumed 200k window inferred to be 1M, or a model switch) clears the PERCENT history but keeps
-// the fired / surfaced / blocked levels up to the ABSOLUTE level still true, so the same absolute hard stop is not
-// announced twice. State is a tiny per-session file under the OS temp dir (WORKFLOW_KIT_CONTEXT_STATE_DIR
+// History resets ONLY at a compaction or a new session — never at a window change — so a model switch (200k <-> 1M)
+// never re-announces a level already fired in this epoch, and a HIGHER level always fires. A state file from v2.51.0
+// (no `compact` field) resets at the first compact_boundary in the tail and otherwise its fired level stands. State is a tiny per-session file under the OS temp dir (WORKFLOW_KIT_CONTEXT_STATE_DIR
 // overrides), shared by every event. Two processes handed the same state at once may both announce: a visible
 // duplicate, never a silence, and not serialized here (NOTE, not a bug).
 //
@@ -98,11 +98,17 @@ const LARGE_WINDOW = 1_000_000;
 // boundaries: the family must start the id or follow a non-alphanumeric character, and a `-mini` or
 // other letter suffix does not match while a dated suffix (`-20260115`) does. EXPECTED TO LAG; the
 // override exists because it will.
-const SYNTHETIC = /"model"\s*:\s*"<synthetic>"/;   // the harness's own zero-usage records (an API error notice): never the context size
 const KNOWN_1M = ["claude-opus-5", "claude-fable-5", "claude-mythos-5", "claude-sonnet-5"];
 
 // The tail's first line is dropped only when it is PARTIAL: the byte before the cutoff is read, and when it is a newline the
 // first line is whole (a boundary that starts exactly at the cutoff must survive).
+// The harness's own zero-usage `<synthetic>` assistant records (an API error notice) are never the context size. Decided on the
+// PARSED message's own model, so a tool call whose input merely contains that text keeps its record.
+function isSynthetic(line) {
+  if (!line.includes("<synthetic>")) return false;
+  try { const e = JSON.parse(line); return !!(e && e.message && e.message.model === "<synthetic>"); } catch { return false; }
+}
+
 function readTail(file, maxBytes) {
   const size = statSync(file).size;
   if (size <= maxBytes) return readFileSync(file, "utf8");
@@ -200,7 +206,7 @@ export function banner(level, percent) {
 export function absBanner(level, tokens, line, percent) {
   const k = (n) => `${Math.round(n / 1000)}k`;
   const lineText = line % 1000 === 0 ? `${line / 1000}k` : `${line}-token`;   // an override that is not a whole thousand is printed exactly
-  const why = `~${k(tokens)} tokens (at or above the ${lineText} absolute line; ~${percent}% of the window): the app auto-compacts large threads from ~200k tokens after about an hour idle`;
+  const why = `~${k(tokens)} tokens (at or above the ${lineText} absolute line; ~${percent}% of the window): the app can auto-compact large threads from ~200k tokens after about an hour idle`;
   return level === 2
     ? `**CONTEXT WINDOW — HARD STOP ${why}; write the restart digest now and restart before further work**`
     : `**CONTEXT WINDOW WARNING — ${why}; restart this thread at the next natural breakpoint (push / chip end)**`;
@@ -253,10 +259,10 @@ function observe(ev) {
   const loc = stateFileFor(ev);
   let st = loc ? readState(loc.stateFile) : null;
   if (cb && loc && st && st.compact !== cb.id) {          // a DIFFERENT boundary than the one on record ⇒ a new epoch
-    st = { window: st.window, fired: 0, surfaced: 0, blocked: 0, compact: cb.id };
+    st = { fired: 0, surfaced: 0, blocked: 0, compact: cb.id };
     writeState(loc.stateDir, loc.stateFile, st);          // persisted even when this call stays silent
   }
-  const measured = (cb ? text.slice(cb.end) : text).split("\n").filter((l) => !SYNTHETIC.test(l)).join("\n");
+  const measured = (cb ? text.slice(cb.end) : text).split("\n").filter((l) => !isSynthetic(l)).join("\n");
   const sum = summarizeTranscript(measured);
   // The MAIN session's newest record. A subagent's turn lands in the same transcript with its own,
   // unrelated context size; measuring that would silence or fire this sensor on the wrong number.
@@ -274,15 +280,11 @@ function observe(ev) {
   const bannerFor = (lv) => (absLevel > pctLevel ? absBanner(lv, tokens, lv === 2 ? absHard : absWarn, percent) : banner(lv, percent));
   return { loc, st, cb, tokens, window, source, pctLevel, absLevel, level, percent, bannerText: level > 0 ? bannerFor(level) : "" };
 }
-// The state this measurement counts against. A level earned against one PERCENT denominator means nothing against another,
-// so a window change clears the history — except up to the ABSOLUTE level that is true now, which does not depend on the
-// denominator (a 182k hard stop on an assumed 200k window is not spent again when the window is inferred to be 1M).
-function epochState(o) {
-  const st = o.st;
-  if (st && st.window === o.window) return st;
-  const cap = (v) => Math.min(Number(v) || 0, o.absLevel);
-  return { window: o.window, fired: cap(st && st.fired), surfaced: cap(st && st.surfaced), blocked: cap(st && st.blocked),
-    compact: o.cb ? o.cb.id : (st ? st.compact : undefined), ...(st && typeof st.banner === "string" ? { banner: st.banner } : {}) };
+// The state this measurement counts against: the one on record, else a fresh one. History resets ONLY at a compaction (a new
+// epoch, in `observe`) or a new session — never at a window change, so a model switch never re-announces a level already
+// fired in this epoch, and a higher level always fires.
+function stateOf(o) {
+  return o.st || { fired: 0, surfaced: 0, blocked: 0, compact: o.cb ? o.cb.id : undefined };
 }
 
 // Stop. (1) A level NEWLY crossed in this epoch that no earlier event announced (a turn of reads fires no hook between two
@@ -294,12 +296,13 @@ function stopMain(ev) {
   const loc = stateFileFor(ev);
   if (!loc) return ALLOW();
   const o = observe(ev);
-  let st = o ? (o.tokens > 0 ? epochState(o) : o.st) : readState(loc.stateFile);
+  if (!o) return ALLOW();                                   // no readable transcript ⇒ nothing can be reconciled or measured: silent
+  let st = o.tokens > 0 ? stateOf(o) : o.st;
   const msg = ev.last_assistant_message;
   if (typeof msg !== "string") return ALLOW();
   const owed = (banner) => `The context-window banner is owed and your message did not open with it. Put this line VERBATIM as the FIRST line of your message to the Owner, then continue:\n${banner}`;
-  if (o && o.tokens > 0 && o.level > 0 && !ev.stop_hook_active && o.level > ((st && st.fired) || 0)) {
-    const next = { ...(st || { window: o.window, fired: 0, surfaced: 0, blocked: 0, compact: o.cb ? o.cb.id : undefined }), fired: o.level, banner: o.bannerText };
+  if (o.tokens > 0 && o.level > 0 && !ev.stop_hook_active && o.level > ((st && st.fired) || 0)) {
+    const next = { ...st, fired: o.level, banner: o.bannerText };
     if (msg.split("\n")[0].trim() === o.bannerText.trim()) { writeState(loc.stateDir, loc.stateFile, { ...next, surfaced: o.level }); return ALLOW(); }
     if (!writeState(loc.stateDir, loc.stateFile, { ...next, blocked: o.level })) return ALLOW();   // cannot record the block ⇒ never spend it
     process.stdout.write(JSON.stringify({ decision: "block", reason: owed(o.bannerText) }));
@@ -326,7 +329,7 @@ function main(raw) {
   if (ev.hook_event_name === "Stop") return stopMain(ev);
   const o = observe(ev);
   if (!o || !(o.tokens > 0) || o.level === 0 || !o.loc) return ALLOW();
-  const st = epochState(o);
+  const st = stateOf(o);
   if (o.level <= (st.fired || 0)) return ALLOW();            // each level fires once per epoch; a jump to 2 marks 1 done too
   const text2 = message({ tokens: o.tokens, window: o.window, source: o.source, percent: o.percent, level: o.level, bannerText: o.bannerText });
   writeState(o.loc.stateDir, o.loc.stateFile, { ...st, fired: o.level, banner: o.bannerText });   // an announcement never blocks: if it cannot be remembered it may repeat, and a repeat is visible — silence is not

@@ -113,11 +113,12 @@ console.log("by size",JSON.stringify(agg(x=>x.tok<250000?"200-250":x.tok<300000?
   const rows = []; let sessionStartAfter = 0, compactionsWithHook = 0;
   for (const p of readdirSync(root3)) { let es; try { es = readdirSync(path.join(root3, p)); } catch { continue; }
     for (const f of es) { if (!f.endsWith(".jsonl")) continue; let t; try { t = readFileSync(path.join(root3, p, f), "utf8"); } catch { continue; }
-      if (!t.includes("compact_boundary")) continue; const hasHook = t.includes('"hookEvent":"SessionStart"'); const L = t.split("\n"); let prev = null;
+      if (!t.includes("compact_boundary")) continue; const isSS = (l) => { if (!l.includes('"hookEvent":"SessionStart"')) return false; try { const x = JSON.parse(l); return x.type === "attachment" && x.attachment?.hookEvent === "SessionStart"; } catch { return false; } };
+      const L = t.split("\n"); const hasHook = L.some(isSS); let prev = null;
       L.forEach((l, i) => { if (!l) return; let o; try { o = JSON.parse(l); } catch { return; }
         if (o.type === "system" && o.subtype === "compact_boundary" && o.compactMetadata?.preTokens) {
           if (prev !== null) rows.push({ pre: o.compactMetadata.preTokens, trig: o.compactMetadata.trigger, sh: (o.compactMetadata.preTokens - prev) / o.compactMetadata.preTokens * 100 });
-          if (hasHook) { compactionsWithHook++; for (let j = i + 1; j < Math.min(L.length, i + 60); j++) if (L[j].includes('"hookEvent":"SessionStart"')) { sessionStartAfter++; break; } }
+          if (hasHook) { compactionsWithHook++; for (let j = i + 1; j < Math.min(L.length, i + 60); j++) if (isSS(L[j])) { sessionStartAfter++; break; } }
         } else if (o.type === "assistant" && !o.isSidechain && o.message?.usage && o.message.model !== "<synthetic>") prev = ctx3(o.message.usage); }); } }
   const q = (a, x) => a[Math.floor(x * (a.length - 1))].toFixed(2);
   const all = rows.map((r) => r.sh).sort((a, b) => a - b);

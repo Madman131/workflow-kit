@@ -4,7 +4,7 @@
 // payload, missing transcript, off switch — is observed as exit 0 with an EMPTY stdout.
 
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -303,8 +303,8 @@ test("v2.37.1 release: note wording and the paste-in snippet", () => {
 const M1 = "claude-fable-5-20260101";   // a known 1M-window family: the percent lines (500k/700k) are far above the app's real compaction point
 const boundary = (id, extra = {}, meta = {}) => JSON.stringify({ type: "system", subtype: "compact_boundary", ...(id ? { uuid: id } : {}), timestamp: `2026-12-10T10:00:00.000Z`, compactMetadata: { trigger: "auto", preTokens: 250_000, ...meta }, ...extra });
 const KABS = (n) => `${Math.round(n / 1000)}k`;
-const ABS_HARD = (tokens, pctv) => `**CONTEXT WINDOW — HARD STOP ~${KABS(tokens)} tokens (at or above the 180k absolute line; ~${pctv}% of the window): the app auto-compacts large threads from ~200k tokens after about an hour idle; write the restart digest now and restart before further work**`;
-const ABS_WARN = (tokens, pctv) => `**CONTEXT WINDOW WARNING — ~${KABS(tokens)} tokens (at or above the 150k absolute line; ~${pctv}% of the window): the app auto-compacts large threads from ~200k tokens after about an hour idle; restart this thread at the next natural breakpoint (push / chip end)**`;
+const ABS_HARD = (tokens, pctv) => `**CONTEXT WINDOW — HARD STOP ~${KABS(tokens)} tokens (at or above the 180k absolute line; ~${pctv}% of the window): the app can auto-compact large threads from ~200k tokens after about an hour idle; write the restart digest now and restart before further work**`;
+const ABS_WARN = (tokens, pctv) => `**CONTEXT WINDOW WARNING — ~${KABS(tokens)} tokens (at or above the 150k absolute line; ~${pctv}% of the window): the app can auto-compact large threads from ~200k tokens after about an hour idle; restart this thread at the next natural breakpoint (push / chip end)**`;
 const tpath = (t) => t.ups().transcript_path;
 const speaks = (r) => r.stdout.includes("additionalContext");
 
@@ -471,28 +471,16 @@ test("the absolute banner prints an override that is not a whole thousand exactl
   } finally { rmSync(t.dir, { recursive: true, force: true }); }
 });
 
-test("a window change keeps the absolute history: the 182k hard stop on an assumed 200k window is not announced or blocked again at 201k on an inferred 1M window", () => {
+test("a window change never re-announces or re-blocks a level already fired in the epoch: the 182k hard stop on an assumed 200k window is silent at 201k on an inferred 1M window", () => {
   const t = rig();
   try {
     const f = tpath(t);
     writeFileSync(f, usageLine(182_000) + "\n");                       // claude-test-1: window ASSUMED 200k
     assert.equal(t.ctx(t.run(t.ups())).split("\n")[0], HARD(91), "first announcement: percent line (91% of an assumed 200k)");
-    let out = JSON.parse(t.run(t.stop("no banner")).stdout);
-    assert.equal(out.decision, "block", "the owed banner blocks once");
+    assert.equal(JSON.parse(t.run(t.stop("no banner")).stdout).decision, "block", "the owed banner blocks once");
     writeFileSync(f, usageLine(201_000) + "\n");                       // over 200k ⇒ the window is INFERRED as 1M: a different denominator
-    assert.equal(speaks(t.run(t.ups())), false, "no second announcement of the same absolute hard stop");
+    assert.equal(speaks(t.run(t.ups())), false, "no second announcement of the same hard stop");
     assert.equal(t.run(t.stop("no banner either")).stdout, "", "…and no second Stop block");
-    // a percent-only history is still cleared by a window change (120k of 200k, then 520k of 1M)
-    writeFileSync(f, usageLine(120_000) + "\n");
-    t.run(t.ups("pct"));
-    writeFileSync(f, usageLine(520_000, M1) + "\n");
-    assert.equal(speaks(t.run(t.ups("pct"))), true, "percent-only history does not cap a window change");
-    // a level earned by the ABSOLUTE line on a 1M model is credited only up to the absolute level still true: moving to a 200k
-    // model at 145k (absolute level 1, percent level 2) must still announce the percent hard stop
-    writeFileSync(f, usageLine(190_000, M1) + "\n");
-    t.run(t.ups("cap"));
-    writeFileSync(f, usageLine(145_000) + "\n");
-    assert.match(t.ctx(t.run(t.ups("cap"))).split("\n")[0], /^\*\*CONTEXT WINDOW — HARD STOP ~73%/, "the credit is capped at the absolute level, not kept whole");
   } finally { rmSync(t.dir, { recursive: true, force: true }); }
 });
 
@@ -592,5 +580,94 @@ test("a boundary that starts exactly at the 4 MiB cutoff is kept; a partial firs
       writeFileSync(f2, body);
       assert.equal(speaks(t2.run(t2.ups())), false, "the boundary's first byte is outside the tail: dropped as partial, no reset, the fired level stays");
     } finally { rmSync(t2.dir, { recursive: true, force: true }); }
+  } finally { rmSync(t.dir, { recursive: true, force: true }); }
+});
+
+// ---- v2.52.0 kill-pass: the state machine over EVENT SEQUENCES. Invariant: within one epoch each level is announced at most once and blocked at most once. ----
+test("sequence table: every row asserts the exact announce/block outcome per event, and no level is announced or blocked twice in an epoch", () => {
+  const M = M1;                               // a 1M-window family; the default fixture model is an assumed-200k one
+  const ABS2 = absBanner(2, 190_000, 180_000, 19);
+  const ROWS = [
+    ["seat repro 1 — 185k on 1M, 120k on 200k, 185k on 1M", [
+      { w: [185_000, M], ev: "ups", want: "ann2" }, { ev: "stop", msg: "no banner", want: "block2" },
+      { w: [120_000], ev: "stop", msg: "Working.", want: "none" }, { w: [185_000, M], ev: "stop", msg: "Working.", want: "none" }, { ev: "ups", want: "none" }]],
+    ["seat repro 2 — 145k hard on a 200k model, then 155k on 1M: the owed banner blocks once", [
+      { w: [145_000], ev: "ups", want: "ann2" }, { w: [155_000, M], ev: "stop", msg: "Working.", want: "block2" }, { ev: "stop", msg: "Working.", want: "none" }]],
+    ["seat repro 3 — a surfaced percent warning at 120k; the first absolute warning at 155k does not repeat it; 185k still fires the hard stop", [
+      { w: [120_000], ev: "ups", want: "ann1" }, { ev: "stop", msg: WARN(60), want: "none" }, { w: [155_000, M], ev: "ups", want: "none" },
+      { w: [185_000, M], ev: "ups", want: "ann2" }, { ev: "stop", msg: "Working.", want: "block2" }, { ev: "stop", msg: "Working.", want: "none" }]],
+    ["ladder on 1M: below, between and above both lines, across PreToolUse / UserPromptSubmit / Stop", [
+      { w: [100_000, M], ev: "ups", want: "none" }, { w: [155_000, M], ev: "pre", want: "ann1" }, { w: [175_000, M], ev: "ups", want: "none" },
+      { w: [185_000, M], ev: "pre", want: "ann2" }, { w: [300_000, M], ev: "ups", want: "none" }, { ev: "stop", msg: "x", want: "block2" }, { ev: "stop", msg: "x", want: "none" }]],
+    ["a turn of reads crosses the line between two prompts: Stop announces it once", [
+      { w: [100_000, M], ev: "ups", want: "none" }, { a: [190_000, M], ev: "stop", msg: "Working.", want: "block2" }, { ev: "stop", msg: "Working.", want: "none" }, { ev: "ups", want: "none" }]],
+    ["a compaction between UserPromptSubmit and Stop clears the owed banner; regrowth announces once at Stop", [
+      { w: [190_000, M], ev: "ups", want: "ann2" }, { b: "c1", ev: "stop", msg: "Working.", want: "none" },
+      { a: [190_000, M], ev: "stop", msg: "Working.", want: "block2" }, { ev: "stop", msg: "Working.", want: "none" }]],
+    ["a boundary scrolled out of the tail resets nothing", [
+      { w: [190_000, M], ev: "ups", want: "ann2" }, { pad: true, a: [195_000, M], ev: "stop", msg: "Working.", want: "block2" }, { ev: "stop", msg: "Working.", want: "none" }, { ev: "ups", want: "none" }]],
+    ["no boundary at all: a dip and regrowth within the epoch stays silent", [
+      { w: [190_000, M], ev: "ups", want: "ann2" }, { a: [100_000, M], ev: "ups", want: "none" }, { a: [190_000, M], ev: "ups", want: "none" }]],
+    ["an unreadable transcript at Stop is silent and does not spend the owed block", [
+      { w: [190_000, M], ev: "ups", want: "ann2" }, { ev: "stop", msg: "x", unreadable: true, want: "none" }, { ev: "stop", msg: "x", want: "block2" }]],
+    ["stop_hook_active at a newly crossed level blocks nothing and spends nothing", [
+      { w: [100_000, M], ev: "ups", want: "none" }, { a: [190_000, M], ev: "stop", active: true, msg: "Working.", want: "none" },
+      { ev: "stop", msg: "Working.", want: "block2" }, { ev: "stop", msg: "Working.", want: "none" }]],
+    ["a banner as the first line surfaces the level: waiting stops after it are silent", [
+      { w: [190_000, M], ev: "ups", want: "ann2" }, { ev: "stop", msg: `${ABS2}\nrest`, want: "none" }, { ev: "stop", msg: "Working.", want: "none" }, { ev: "stop", msg: "Working.", want: "none" }]],
+    ["a model switch (1M to 200k) never re-announces a level fired in the epoch", [
+      { w: [190_000, M], ev: "ups", want: "ann2" }, { w: [145_000], ev: "ups", want: "none" }, { w: [190_000, M], ev: "ups", want: "none" }]],
+    ["v2.51.0 state, no boundary in the tail: its fired level stands, its owed banner blocks once", [
+      { seed: { window: 200_000, fired: 2, surfaced: 0, blocked: 0, banner: HARD(75) } },
+      { w: [190_000, M], ev: "ups", want: "none" }, { ev: "stop", msg: "x", want: "block2" }, { ev: "stop", msg: "x", want: "none" }]],
+    ["v2.51.0 state, a boundary in the tail: it resets once, and the regrown thread is announced", [
+      { seed: { window: 200_000, fired: 2, surfaced: 0, blocked: 0, banner: HARD(75) } },
+      { w: [190_000, M], b: "c9", a: [190_000, M], ev: "ups", want: "ann2" }, { ev: "ups", want: "none" }]],
+    ["v2.51.0 state, a boundary and a small thread: the reset is written, so regrowth later speaks", [
+      { seed: { window: 200_000, fired: 2, surfaced: 0, blocked: 0, banner: HARD(75) } },
+      { w: [190_000, M], b: "c9", a: [110_000, M], ev: "ups", want: "none" }, { a: [190_000, M], ev: "ups", want: "ann2" }]],
+    ["two compactions: each epoch announces and blocks each level once", [
+      { w: [155_000, M], ev: "ups", want: "ann1" }, { a: [190_000, M], ev: "ups", want: "ann2" }, { ev: "stop", msg: "x", want: "block2" },
+      { b: "c1", a: [110_000, M], ev: "ups", want: "none" }, { a: [155_000, M], ev: "ups", want: "ann1" }, { a: [190_000, M], ev: "stop", msg: "x", want: "block2" },
+      { b: "c2", a: [190_000, M], ev: "stop", msg: "x", want: "block2" }, { ev: "ups", want: "none" }]],
+  ];
+  const lvl = (text) => (/HARD STOP/.test(text) ? 2 : 1);
+  for (const [name, steps] of ROWS) {
+    const t = rig(); const sid = `seq-${ROWS.findIndex((r) => r[0] === name)}`;
+    try {
+      const f = tpath(t); let n = 0; let epoch = 0; const ann = new Set(), blk = new Set();
+      const rec = (tokens, model) => usageLine(tokens, model).replace(/"id":"m\d+"/, `"id":"q${++n}"`) + "\n";
+      const filler = JSON.stringify({ type: "user", message: { role: "user", content: "x".repeat(1000) } }) + "\n";
+      steps.forEach((st, i) => {
+        const at = `${name} · step ${i + 1}`;
+        if (st.seed) { mkdirSync(path.join(t.dir, "s"), { recursive: true }); writeFileSync(path.join(t.dir, "s", `workflow-kit-context-${sid}`), JSON.stringify(st.seed)); }
+        if (st.w) writeFileSync(f, rec(...st.w));
+        if (st.b) { appendFileSync(f, boundary(st.b) + "\n"); epoch++; ann.clear(); blk.clear(); }
+        if (st.pad) appendFileSync(f, filler.repeat(4500));
+        if (st.a) appendFileSync(f, rec(...st.a));
+        if (!st.ev) return;
+        const base = st.ev === "stop" ? t.stop(st.msg, sid, st.active ? { stop_hook_active: true } : {}) : st.ev === "pre" ? t.pre(sid) : t.ups(sid);
+        const r = t.run(st.unreadable ? { ...base, transcript_path: path.join(t.dir, "absent.jsonl") } : base);
+        let got = "none";
+        if (r.stdout.includes("additionalContext")) { const L = lvl(t.ctx(r)); got = `ann${L}`; assert.ok(!ann.has(L), `${at}: level ${L} announced twice in epoch ${epoch}`); ann.add(L); }
+        else if (r.stdout.includes('"decision":"block"')) { const L = lvl(JSON.parse(r.stdout).reason); got = `block${L}`; assert.ok(!blk.has(L), `${at}: level ${L} blocked twice in epoch ${epoch}`); blk.add(L); }
+        else assert.equal(r.stdout, "", `${at}: silence is an empty stdout`);
+        assert.equal(got, st.want, at);
+      });
+    } finally { rmSync(t.dir, { recursive: true, force: true }); }
+  }
+});
+
+test("a tool call whose structured input merely contains a synthetic-model field keeps its record; a real synthetic record is still skipped", () => {
+  const t = rig();
+  try {
+    const f = tpath(t);
+    const real = JSON.parse(usageLine(190_000, M1));
+    real.message.content = [{ type: "tool_use", id: "tu1", name: "Agent", input: { model: "<synthetic>", prompt: "x" } }];
+    writeFileSync(f, JSON.stringify(real) + "\n");
+    assert.equal(speaks(t.run(t.ups())), true, "the nested look-alike does not discard the 190k record");
+    const synthetic = JSON.stringify({ type: "assistant", message: { id: "syn2", role: "assistant", model: "<synthetic>", usage: { input_tokens: 0, output_tokens: 0 }, content: [] } });
+    writeFileSync(f, usageLine(190_000, M1) + "\n" + synthetic + "\n");
+    assert.equal(speaks(t.run(t.ups("b"))), true, "a real synthetic record is skipped");
   } finally { rmSync(t.dir, { recursive: true, force: true }); }
 });
