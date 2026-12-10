@@ -105,17 +105,26 @@ console.log("by idle",JSON.stringify(agg(x=>x.idle<90?"60-90":x.idle<120?"90-120
 console.log("by size",JSON.stringify(agg(x=>x.tok<250000?"200-250":x.tok<300000?"250-300":x.tok<400000?"300-400":x.tok<600000?"400-600":"600k+")));
 
 }
-// --- unit check: the sensor's measure vs the app's preTokens ---
+// --- unit check: the sensor's measure vs the app's preTokens. The sensor measures the newest MAIN assistant record
+// that is not a zero-usage <synthetic> one (input + cache_creation + cache_read), exactly as hooks/sensor-context-pressure.mjs does.
+// SIGNED: shortfall = (preTokens - sensor) / preTokens; a positive number means the sensor read LOWER than the app counted.
 {
-const root3 = path.join(os.homedir(), ".claude", "projects"); const d = [];
-const ctx = (u) => (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
-for (const p of readdirSync(root3)) { let es; try { es = readdirSync(path.join(root3, p)); } catch { continue; }
-  for (const f of es) { if (!f.endsWith(".jsonl")) continue; let t; try { t = readFileSync(path.join(root3, p, f), "utf8"); } catch { continue; }
-    if (!t.includes("compact_boundary")) continue; let prev = null;
-    for (const l of t.split("\n")) { if (!l) continue; let o; try { o = JSON.parse(l); } catch { continue; }
-      if (o.type === "system" && o.subtype === "compact_boundary" && prev && o.compactMetadata?.preTokens) d.push(Math.abs(prev - o.compactMetadata.preTokens) / o.compactMetadata.preTokens * 100);
-      else if (o.type === "assistant" && !o.isSidechain && o.message?.usage && o.message.model !== "<synthetic>") prev = ctx(o.message.usage); } } }
-d.sort((a, b) => a - b); const q = (x) => d[Math.floor(x * (d.length - 1))].toFixed(2);
-console.log(`boundaries with a prior main record: ${d.length}; |sensor - preTokens|/preTokens %: median ${q(0.5)} p90 ${q(0.9)} p99 ${q(0.99)} max ${d[d.length - 1].toFixed(2)}`);
-
+  const root3 = path.join(os.homedir(), ".claude", "projects"); const ctx3 = (u) => (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+  const rows = []; let sessionStartAfter = 0, compactionsWithHook = 0;
+  for (const p of readdirSync(root3)) { let es; try { es = readdirSync(path.join(root3, p)); } catch { continue; }
+    for (const f of es) { if (!f.endsWith(".jsonl")) continue; let t; try { t = readFileSync(path.join(root3, p, f), "utf8"); } catch { continue; }
+      if (!t.includes("compact_boundary")) continue; const hasHook = t.includes('"hookEvent":"SessionStart"'); const L = t.split("\n"); let prev = null;
+      L.forEach((l, i) => { if (!l) return; let o; try { o = JSON.parse(l); } catch { return; }
+        if (o.type === "system" && o.subtype === "compact_boundary" && o.compactMetadata?.preTokens) {
+          if (prev !== null) rows.push({ pre: o.compactMetadata.preTokens, trig: o.compactMetadata.trigger, sh: (o.compactMetadata.preTokens - prev) / o.compactMetadata.preTokens * 100 });
+          if (hasHook) { compactionsWithHook++; for (let j = i + 1; j < Math.min(L.length, i + 60); j++) if (L[j].includes('"hookEvent":"SessionStart"')) { sessionStartAfter++; break; } }
+        } else if (o.type === "assistant" && !o.isSidechain && o.message?.usage && o.message.model !== "<synthetic>") prev = ctx3(o.message.usage); }); } }
+  const q = (a, x) => a[Math.floor(x * (a.length - 1))].toFixed(2);
+  const all = rows.map((r) => r.sh).sort((a, b) => a - b);
+  console.log(`unit check, all ${rows.length} boundaries with a prior main record: shortfall% (positive = sensor LOWER) min ${all[0].toFixed(2)} median ${q(all, 0.5)} p90 ${q(all, 0.9)} p99 ${q(all, 0.99)} max ${all[all.length - 1].toFixed(2)}`);
+  const near = rows.filter((r) => r.trig === "auto" && r.pre < 400000).map((r) => r.sh).sort((a, b) => a - b);
+  console.log(`unit check, auto compactions below 400k (the cohort the 180k line must beat): n=${near.length} shortfall% min ${near[0].toFixed(2)} median ${q(near, 0.5)} p90 ${q(near, 0.9)} max ${near[near.length - 1].toFixed(2)}; sensor higher than the app: ${near.filter((x) => x < 0).length}`);
+  const edge = rows.filter((r) => r.pre >= 900000).map((r) => r.sh).sort((a, b) => a - b);
+  console.log(`unit check, window-edge compactions (preTokens 900k or more): n=${edge.length} shortfall% median ${q(edge, 0.5)} max ${edge[edge.length - 1].toFixed(2)} (a large user/tool block landed after the last assistant record)`);
+  console.log(`SessionStart hook output record within 60 lines after a compact_boundary: ${sessionStartAfter} of ${compactionsWithHook} compactions in transcripts that carry such a hook`);
 }

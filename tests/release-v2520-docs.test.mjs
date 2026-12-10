@@ -25,6 +25,7 @@ test("the release note states the lines, the reset, the no-idle-warning decision
   assert.match(n, /WORKFLOW_KIT_CONTEXT_ABS_HARD_TOKENS/);
   assert.match(n, /`compact_boundary`/);
   assert.match(n, /No idle warning, on purpose/);
+  assert.match(n, /Stop measures too \(best effort\)/);
   assert.match(n, /no `settings\.json` change and no new hook event/i);
 });
 
@@ -34,7 +35,8 @@ test("the hook header states the absolute lines, the epoch and why there is no i
   assert.match(h, /WORKFLOW_KIT_CONTEXT_ABS_HARD_TOKENS \(default 180000\)/);
   assert.match(h, /so there is NO idle warning/i);
   assert.match(h, /UNPROVEN/);
-  assert.match(h, /A boundary that has scrolled out of the tail resets nothing/);
+  assert.match(h, /that has scrolled out of the tail resets nothing/);
+  assert.match(h, /BEST EFFORT: whether the desktop writes the final assistant record before it runs Stop is UNPROVEN/);
 });
 
 test("the skills and the template tell an agent about the absolute lines", () => {
@@ -53,6 +55,9 @@ test("the probe receipt names its evidence, its numbers and what it does not pro
   assert.match(d, /200,493/);
   assert.match(d, /334 \(95%\)/);
   assert.match(d, /\*\*Not proven\.\*\*/);
+  assert.match(d, /\*\*Definitions\.\*\*/);
+  assert.match(d, /SIGNED/);
+  assert.match(d, /94 of 94/);
   assert.match(d, /scripts\/probe-compactions\.mjs/);
   assert.match(d, /scripts\/mutate-context-alarm\.mjs/);
 });

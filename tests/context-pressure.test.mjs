@@ -98,9 +98,10 @@ test("the sensor speaks at the threshold as additionalContext, once per level, a
     // A symlinked transcript path is out of model: silent.
     const linkT = path.join(dir, "link.jsonl"); symlinkSync(transcript, linkT);
     assert.equal(speaks(run({ ...base, session_id: "sess-K", transcript_path: linkT })), false, "symlinked transcript: silent");
-    // A WINDOW CHANGE resets the bucket memory: 180k on a 200k model (bucket 4), then the same session
-    // on a 1M model at 520k (bucket 0 of a different window) must speak, not be suppressed.
-    writeFileSync(transcript, usageLine(180_000) + "\n");
+    // A WINDOW CHANGE resets a PERCENT-only history: 120k on a 200k model (60%, below both absolute lines), then the same
+    // session on a 1M model at 520k (a different window; over the absolute hard line) must speak, not be suppressed.
+    // (v2.52.0: the old fixture was 180k, which is itself at the absolute hard line, so it is not a percent-only history.)
+    writeFileSync(transcript, usageLine(120_000) + "\n");
     assert.equal(speaks(run({ ...base, session_id: "sess-I" })), true);
     writeFileSync(transcript, usageLine(520_000, "claude-fable-5-20260101") + "\n");
     r = run({ ...base, session_id: "sess-I" }); assert.equal(speaks(r), true, "a new denominator starts a new bucket series"); assert.match(r.stdout, /52%/);
@@ -250,7 +251,7 @@ test("Stop blocks when the banner is missing, allows and marks surfaced when pre
       ["empty stdin", "", {}], ["malformed stdin", "{nope", {}],
       ["missing last_assistant_message", { transcript_path: "x", session_id: "n", hook_event_name: "Stop" }, {}],
       ["non-string last_assistant_message", t.stop(42, "n"), {}],
-      ["no state for the session", t.stop("x", "never-seen"), {}],
+      ["no state for the session and no readable transcript", { ...t.stop("x", "never-seen"), transcript_path: "x" }, {}],
       ["off switch", t.stop("x", "n"), { WORKFLOW_KIT_CONTEXT_SENSOR: "false" }],
       ["subagent payload", t.stop("x", "n", { agent_id: "a" }), {}],
     ]) assert.equal(t.run(payload, env).stdout, "", `${label}: exit 0, no block`);
@@ -302,8 +303,8 @@ test("v2.37.1 release: note wording and the paste-in snippet", () => {
 const M1 = "claude-fable-5-20260101";   // a known 1M-window family: the percent lines (500k/700k) are far above the app's real compaction point
 const boundary = (id, extra = {}, meta = {}) => JSON.stringify({ type: "system", subtype: "compact_boundary", ...(id ? { uuid: id } : {}), timestamp: `2026-12-10T10:00:00.000Z`, compactMetadata: { trigger: "auto", preTokens: 250_000, ...meta }, ...extra });
 const KABS = (n) => `${Math.round(n / 1000)}k`;
-const ABS_HARD = (tokens, pctv) => `**CONTEXT WINDOW — HARD STOP ~${KABS(tokens)} tokens (over the 180k absolute line; ~${pctv}% of the window): the app auto-compacts large threads from ~200k tokens after about an hour idle; write the restart digest now and restart before further work**`;
-const ABS_WARN = (tokens, pctv) => `**CONTEXT WINDOW WARNING — ~${KABS(tokens)} tokens (over the 150k absolute line; ~${pctv}% of the window): the app auto-compacts large threads from ~200k tokens after about an hour idle; restart this thread at the next natural breakpoint (push / chip end)**`;
+const ABS_HARD = (tokens, pctv) => `**CONTEXT WINDOW — HARD STOP ~${KABS(tokens)} tokens (at or above the 180k absolute line; ~${pctv}% of the window): the app auto-compacts large threads from ~200k tokens after about an hour idle; write the restart digest now and restart before further work**`;
+const ABS_WARN = (tokens, pctv) => `**CONTEXT WINDOW WARNING — ~${KABS(tokens)} tokens (at or above the 150k absolute line; ~${pctv}% of the window): the app auto-compacts large threads from ~200k tokens after about an hour idle; restart this thread at the next natural breakpoint (push / chip end)**`;
 const tpath = (t) => t.ups().transcript_path;
 const speaks = (r) => r.stdout.includes("additionalContext");
 
@@ -436,6 +437,16 @@ test("a boundary that has scrolled out of the 4 MiB tail resets nothing; a diffe
     assert.equal(speaks(t.run(t.ups())), false, "no boundary in the tail ⇒ no reset ⇒ the fired level stays");
     appendFileSync(f, boundary("new") + "\n" + usageLine(200_000, M1).replace("m200000", "m200001") + "\n");
     assert.equal(speaks(t.run(t.ups())), true, "a different boundary inside the tail ⇒ a new epoch");
+    // a reset made by a call that stays silent is PERSISTED: boundary + small thread (silent), then the boundary scrolls out of the
+    // tail and the thread regrows: it must speak (an in-memory-only reset would leave the old fired level in place)
+    const pf = tpath(t).replace("t.jsonl", "p.jsonl");
+    const pups = { ...t.ups("persist"), transcript_path: pf };
+    writeFileSync(pf, usageLine(190_000, M1) + "\n");
+    assert.equal(speaks(t.run(pups)), true, "epoch 0 fires");
+    appendFileSync(pf, boundary("p1") + "\n" + usageLine(110_000, M1) + "\n");
+    assert.equal(speaks(t.run(pups)), false, "small after the compaction: silent, and the reset is written");
+    appendFileSync(pf, pad + usageLine(190_000, M1).replace("m190000", "m190003") + "\n");
+    assert.equal(speaks(t.run(pups)), true, "boundary out of the tail, thread regrown: the persisted reset lets it speak");
     // uuid-less boundaries: same timestamp is the same epoch, a different timestamp is a new one
     const u = tpath(t).replace("t.jsonl", "u.jsonl");
     writeFileSync(u, boundary(null) + "\n" + usageLine(190_000, M1) + "\n");
@@ -445,5 +456,141 @@ test("a boundary that has scrolled out of the 4 MiB tail resets nothing; a diffe
     assert.equal(speaks(t.run(ups)), false, "same timestamp identity: no reset");
     appendFileSync(u, boundary(null, { timestamp: "2026-12-10T11:00:00.000Z" }) + "\n" + usageLine(190_000, M1).replace("m190000", "m190002") + "\n");
     assert.equal(speaks(t.run(ups)), true, "a different timestamp identity: reset");
+  } finally { rmSync(t.dir, { recursive: true, force: true }); }
+});
+
+// ---- v2.52.0 repair: Stop measures, a window change keeps the absolute history, synthetic records, the exact tail cutoff, exact override text ----
+test("the absolute banner prints an override that is not a whole thousand exactly, and says 'at or above'", () => {
+  assert.match(absBanner(1, 1_500, 1_200, 0), /\(at or above the 1200-token absolute line;/);
+  assert.match(absBanner(2, 181_000, 180_000, 18), /\(at or above the 180k absolute line;/);
+  const t = rig();
+  try {
+    writeFileSync(tpath(t), usageLine(1_500, M1) + "\n");
+    const c = t.ctx(t.run(t.ups(), { WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS: "1200" }));
+    assert.match(c.split("\n")[0], /^\*\*CONTEXT WINDOW WARNING — ~2k tokens \(at or above the 1200-token absolute line;/);
+  } finally { rmSync(t.dir, { recursive: true, force: true }); }
+});
+
+test("a window change keeps the absolute history: the 182k hard stop on an assumed 200k window is not announced or blocked again at 201k on an inferred 1M window", () => {
+  const t = rig();
+  try {
+    const f = tpath(t);
+    writeFileSync(f, usageLine(182_000) + "\n");                       // claude-test-1: window ASSUMED 200k
+    assert.equal(t.ctx(t.run(t.ups())).split("\n")[0], HARD(91), "first announcement: percent line (91% of an assumed 200k)");
+    let out = JSON.parse(t.run(t.stop("no banner")).stdout);
+    assert.equal(out.decision, "block", "the owed banner blocks once");
+    writeFileSync(f, usageLine(201_000) + "\n");                       // over 200k ⇒ the window is INFERRED as 1M: a different denominator
+    assert.equal(speaks(t.run(t.ups())), false, "no second announcement of the same absolute hard stop");
+    assert.equal(t.run(t.stop("no banner either")).stdout, "", "…and no second Stop block");
+    // a percent-only history is still cleared by a window change (120k of 200k, then 520k of 1M)
+    writeFileSync(f, usageLine(120_000) + "\n");
+    t.run(t.ups("pct"));
+    writeFileSync(f, usageLine(520_000, M1) + "\n");
+    assert.equal(speaks(t.run(t.ups("pct"))), true, "percent-only history does not cap a window change");
+    // a level earned by the ABSOLUTE line on a 1M model is credited only up to the absolute level still true: moving to a 200k
+    // model at 145k (absolute level 1, percent level 2) must still announce the percent hard stop
+    writeFileSync(f, usageLine(190_000, M1) + "\n");
+    t.run(t.ups("cap"));
+    writeFileSync(f, usageLine(145_000) + "\n");
+    assert.match(t.ctx(t.run(t.ups("cap"))).split("\n")[0], /^\*\*CONTEXT WINDOW — HARD STOP ~73%/, "the credit is capped at the absolute level, not kept whole");
+  } finally { rmSync(t.dir, { recursive: true, force: true }); }
+});
+
+test("Stop measures the transcript: a level first crossed in a turn with no earlier event blocks ONCE; a waiting stop whose level did not change never does", () => {
+  const t = rig();
+  try {
+    const f = tpath(t);
+    writeFileSync(f, usageLine(100_000, M1) + "\n");
+    assert.equal(speaks(t.run(t.ups())), false, "10% of 1M, below both lines: silent");
+    // the turn grows past the absolute hard line with no hook event in between (reads only), then Stop
+    writeFileSync(f, usageLine(190_000, M1).replace("m190000", "m190001") + "\n");
+    let r = t.run(t.stop("Working."));
+    const out = JSON.parse(r.stdout);
+    assert.equal(out.decision, "block", "newly crossed at Stop: block once");
+    assert.ok(out.reason.includes(ABS_HARD(190_000, 19)), "the block carries the absolute banner");
+    assert.equal(t.run(t.stop("Working.")).stdout, "", "one block per level per epoch: the same level again is silent");
+    assert.equal(t.run(t.ups()).stdout, "", "the level was recorded: UserPromptSubmit does not announce it again");
+    // a stop whose message opens with the banner is allowed and marks it surfaced
+    writeFileSync(f, usageLine(100_000, M1) + "\n");
+    t.run(t.ups("w"));
+    writeFileSync(f, usageLine(155_000, M1).replace("m155000", "m155001") + "\n");
+    assert.equal(t.run(t.stop(`${ABS_WARN(155_000, 16)}\nrest`, "w")).stdout, "", "banner first line: allowed");
+    assert.equal(t.run(t.stop("Working.", "w")).stdout, "", "surfaced: a waiting stop is never blocked again at the same level");
+    // stop_hook_active: no block, nothing spent
+    writeFileSync(f, usageLine(100_000, M1) + "\n"); t.run(t.ups("a"));
+    writeFileSync(f, usageLine(160_000, M1).replace("m160000", "m160001") + "\n");
+    assert.equal(t.run(t.stop("Working.", "a", { stop_hook_active: true })).stdout, "", "never inside a Stop continuation");
+    assert.equal(JSON.parse(t.run(t.stop("Working.", "a")).stdout).decision, "block", "…and the active skip spent nothing");
+    // silence branches at Stop with the level newly crossed
+    writeFileSync(f, usageLine(190_000, M1).replace("m190000", "m190009") + "\n");
+    for (const [label, payload, env] of [
+      ["subagent payload", t.stop("Working.", "z1", { agent_id: "a" }), {}],
+      ["off switch", t.stop("Working.", "z2"), { WORKFLOW_KIT_CONTEXT_SENSOR: "false" }],
+      ["no last_assistant_message", { transcript_path: f, session_id: "z3", hook_event_name: "Stop" }, {}],
+      ["symlinked transcript", { ...t.stop("Working.", "z4"), transcript_path: (() => { const l = f.replace("t.jsonl", "ln.jsonl"); symlinkSync(f, l); return l; })() }, {}],
+      ["missing transcript", { ...t.stop("Working.", "z5"), transcript_path: path.join(t.dir, "absent.jsonl") }, {}],
+    ]) assert.equal(t.run(payload, env).stdout, "", `${label}: silent`);
+    // a below-threshold Stop is silent
+    writeFileSync(f, usageLine(100_000, M1) + "\n");
+    assert.equal(t.run(t.stop("Working.", "low")).stdout, "", "10% of 1M: a waiting stop with no level is silent");
+  } finally { rmSync(t.dir, { recursive: true, force: true }); }
+});
+
+test("Stop reconciles a compaction BEFORE enforcing an owed banner", () => {
+  const t = rig();
+  try {
+    const f = tpath(t);
+    writeFileSync(f, usageLine(190_000, M1) + "\n");
+    assert.equal(speaks(t.run(t.ups())), true, "banner owed");
+    appendFileSync(f, boundary("bz") + "\n");           // compaction lands before the Stop, with no UserPromptSubmit between
+    assert.equal(t.run(t.stop("Working.")).stdout, "", "the compaction cleared the owed banner: no stale block");
+    appendFileSync(f, usageLine(110_000, M1).replace("m110000", "m110001") + "\n");
+    assert.equal(t.run(t.stop("Working.")).stdout, "", "post-compaction and small: silent");
+    appendFileSync(f, usageLine(190_000, M1).replace("m190000", "m190002") + "\n");
+    assert.equal(JSON.parse(t.run(t.stop("Working.")).stdout).decision, "block", "regrown in the new epoch: Stop announces it once");
+  } finally { rmSync(t.dir, { recursive: true, force: true }); }
+});
+
+test("a zero-usage <synthetic> assistant record does not mask the real context size", () => {
+  const t = rig();
+  try {
+    const f = tpath(t);
+    const synthetic = JSON.stringify({ type: "assistant", message: { id: "syn1", role: "assistant", model: "<synthetic>", usage: { input_tokens: 0, output_tokens: 0 }, content: [{ type: "text", text: "x" }] } });
+    writeFileSync(f, usageLine(190_000, M1) + "\n" + synthetic + "\n");
+    assert.equal(speaks(t.run(t.ups())), true, "the real 190k record is measured, not the empty synthetic one");
+    writeFileSync(f, synthetic + "\n");
+    assert.equal(speaks(t.run(t.ups("only"))), false, "only a synthetic record: nothing to measure");
+  } finally { rmSync(t.dir, { recursive: true, force: true }); }
+});
+
+test("a boundary that starts exactly at the 4 MiB cutoff is kept; a partial first line is still dropped", () => {
+  const t = rig();
+  try {
+    const f = tpath(t);
+    const MIB4 = 4 * 1024 * 1024;
+    const filler = (n) => JSON.stringify({ type: "user", message: { role: "user", content: "x".repeat(n) } }) + "\n";
+    writeFileSync(f, usageLine(190_000, M1) + "\n");
+    assert.equal(speaks(t.run(t.ups())), true, "epoch 0: hard stop fires");
+    // layout: [prefix][boundary line][post-boundary usage line][filler] where boundary+rest is EXACTLY 4 MiB
+    const B = boundary("exact") + "\n";
+    const U = usageLine(190_000, M1).replace("m190000", "m190077") + "\n";
+    const n = MIB4 - Buffer.byteLength(B) - Buffer.byteLength(U) - Buffer.byteLength(filler(0));
+    const tail = B + U + filler(n);
+    assert.equal(Buffer.byteLength(tail), MIB4, "setup: the tail is exactly 4 MiB");
+    const prefix = filler(500);
+    writeFileSync(f, prefix + tail);
+    assert.equal(speaks(t.run(t.ups())), true, "the boundary at the exact cutoff resets the epoch: regrown thread speaks");
+    // one byte earlier the boundary line's first byte falls OUTSIDE the tail: the line is partial, is dropped, and does not reset
+    const t2 = rig();
+    try {
+      const f2 = tpath(t2);
+      writeFileSync(f2, boundary("old") + "\n" + usageLine(190_000, M1) + "\n");
+      assert.equal(speaks(t2.run(t2.ups())), true, "epoch 'old': hard stop fires");
+      const fill2 = filler(n + 1 - 0);                 // one byte longer filler than the exact case ⇒ the whole tail shifts one byte
+      const body = prefix + B + U + fill2;
+      assert.equal(Buffer.byteLength(body) - Buffer.byteLength(prefix + B + U + filler(n)), 1, "setup: one byte of shift");
+      writeFileSync(f2, body);
+      assert.equal(speaks(t2.run(t2.ups())), false, "the boundary's first byte is outside the tail: dropped as partial, no reset, the fired level stays");
+    } finally { rmSync(t2.dir, { recursive: true, force: true }); }
   } finally { rmSync(t.dir, { recursive: true, force: true }); }
 });

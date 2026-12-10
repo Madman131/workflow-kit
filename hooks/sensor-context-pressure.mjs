@@ -49,13 +49,23 @@
 // else its timestamp, is its identity) starts a new epoch — when that identity differs from the one in
 // state, the levels reset, so a regrown thread warns again; and only records AFTER that boundary measure the
 // context (a boundary with no later main record is silence, never the stale pre-compact size). A boundary
-// that has scrolled out of the tail resets nothing. State is a tiny per-session file under the OS temp dir
-// (WORKFLOW_KIT_CONTEXT_STATE_DIR overrides), shared by every event.
+// that has scrolled out of the tail resets nothing (the tail's first line is dropped only when it is PARTIAL).
+// Zero-usage `<synthetic>` assistant records (the harness's own error notices) are skipped when measuring.
+// A WINDOW CHANGE (an assumed 200k window inferred to be 1M, or a model switch) clears the PERCENT history but keeps
+// the fired / surfaced / blocked levels up to the ABSOLUTE level still true, so the same absolute hard stop is not
+// announced twice. State is a tiny per-session file under the OS temp dir (WORKFLOW_KIT_CONTEXT_STATE_DIR
+// overrides), shared by every event. Two processes handed the same state at once may both announce: a visible
+// duplicate, never a silence, and not serialized here (NOTE, not a bug).
 //
-// STOP ENFORCEMENT (Owner ruling D-50: alerts were being blown past unseen): on the Stop event, if a
-// level fired and the final message's first line is not that level's banner, block ONCE per level
-// ({"decision":"block","reason":…}, exit 0); never when stop_hook_active; fail OPEN on any error. The
-// text comes from the Stop payload's last_assistant_message, not from a transcript read.
+// STOP (Owner ruling D-50: alerts were being blown past unseen): Stop shares ONE read-reconcile-measure path with
+// every other event (`observe`) and does two things, each at most ONCE per level per epoch, never when
+// stop_hook_active, failing OPEN on any error: (1) a level NEWLY crossed that no earlier event announced — a turn
+// of reads fires no hook between two prompts, so a thread can cross 150k/180k and go idle unwarned — is announced
+// by blocking with the banner; (2) a level that fired but whose banner the final message's first line is not is
+// enforced the same way ({"decision":"block","reason":…}, exit 0). It does NOT fire on a waiting stop whose level
+// has not changed. The boundary is reconciled before either check, so a compaction clears an owed banner.
+// BEST EFFORT: whether the desktop writes the final assistant record before it runs Stop is UNPROVEN; if not, the
+// measure is one turn behind and the next event catches up. The message text comes from last_assistant_message.
 //
 // HOW IT REACHES THE MODEL: `hookSpecificOutput.additionalContext` on stdout, which Claude Code
 // feeds to the model on an exit-0 PreToolUse or UserPromptSubmit hook (hookEventName echoes the
@@ -88,16 +98,20 @@ const LARGE_WINDOW = 1_000_000;
 // boundaries: the family must start the id or follow a non-alphanumeric character, and a `-mini` or
 // other letter suffix does not match while a dated suffix (`-20260115`) does. EXPECTED TO LAG; the
 // override exists because it will.
+const SYNTHETIC = /"model"\s*:\s*"<synthetic>"/;   // the harness's own zero-usage records (an API error notice): never the context size
 const KNOWN_1M = ["claude-opus-5", "claude-fable-5", "claude-mythos-5", "claude-sonnet-5"];
 
+// The tail's first line is dropped only when it is PARTIAL: the byte before the cutoff is read, and when it is a newline the
+// first line is whole (a boundary that starts exactly at the cutoff must survive).
 function readTail(file, maxBytes) {
   const size = statSync(file).size;
   if (size <= maxBytes) return readFileSync(file, "utf8");
   const fd = openSync(file, "r");
   try {
-    const buf = Buffer.alloc(maxBytes);
-    readSync(fd, buf, 0, maxBytes, size - maxBytes);
-    const tail = buf.toString("utf8");
+    const buf = Buffer.alloc(maxBytes + 1);
+    readSync(fd, buf, 0, maxBytes + 1, size - maxBytes - 1);
+    if (buf[0] === 0x0a) return buf.subarray(1).toString("utf8");
+    const tail = buf.subarray(1).toString("utf8");
     return tail.slice(tail.indexOf("\n") + 1);
   } finally { closeSync(fd); }
 }
@@ -185,7 +199,8 @@ export function banner(level, percent) {
 // EXPORTED for the test: the banner when the ABSOLUTE line decided the level (it names the line and why it exists).
 export function absBanner(level, tokens, line, percent) {
   const k = (n) => `${Math.round(n / 1000)}k`;
-  const why = `~${k(tokens)} tokens (over the ${k(line)} absolute line; ~${percent}% of the window): the app auto-compacts large threads from ~200k tokens after about an hour idle`;
+  const lineText = line % 1000 === 0 ? `${line / 1000}k` : `${line}-token`;   // an override that is not a whole thousand is printed exactly
+  const why = `~${k(tokens)} tokens (at or above the ${lineText} absolute line; ~${percent}% of the window): the app auto-compacts large threads from ~200k tokens after about an hour idle`;
   return level === 2
     ? `**CONTEXT WINDOW — HARD STOP ${why}; write the restart digest now and restart before further work**`
     : `**CONTEXT WINDOW WARNING — ${why}; restart this thread at the next natural breakpoint (push / chip end)**`;
@@ -225,15 +240,72 @@ function writeState(stateDir, stateFile, st) {
   } catch { return false; }
 }
 
-// Stop: the level fired but the Owner-facing message did not open with its banner ⇒ block ONCE.
-// Uses last_assistant_message (the docs' most reliable source), never a transcript read. Fails open.
+// THE ONE READ-RECONCILE-MEASURE PATH, shared by Stop and every other event so the two cannot drift: read the tail,
+// find the newest compact_boundary, reset the state when it is a different one than on record, measure only the records
+// after it (zero-usage <synthetic> records are skipped — they would mask the real size), resolve the window and the levels.
+// Returns null when there is no readable regular-file transcript; { tokens: 0 } when nothing post-boundary can be measured.
+function observe(ev) {
+  const file = ev.transcript_path;
+  if (typeof file !== "string" || !file) return null;             // Codex payloads land here
+  let text;
+  try { if (!lstatSync(file).isFile()) return null; text = readTail(file, TAIL_BYTES); } catch { return null; }   // symlinked transcript: out of model, not read
+  const cb = lastBoundary(text);
+  const loc = stateFileFor(ev);
+  let st = loc ? readState(loc.stateFile) : null;
+  if (cb && loc && st && st.compact !== cb.id) {          // a DIFFERENT boundary than the one on record ⇒ a new epoch
+    st = { window: st.window, fired: 0, surfaced: 0, blocked: 0, compact: cb.id };
+    writeState(loc.stateDir, loc.stateFile, st);          // persisted even when this call stays silent
+  }
+  const measured = (cb ? text.slice(cb.end) : text).split("\n").filter((l) => !SYNTHETIC.test(l)).join("\n");
+  const sum = summarizeTranscript(measured);
+  // The MAIN session's newest record. A subagent's turn lands in the same transcript with its own,
+  // unrelated context size; measuring that would silence or fire this sensor on the wrong number.
+  const tokens = sum.context_now_main;
+  if (!(tokens > 0)) return { loc, st, cb, tokens: 0 };
+  const { window, source } = resolveWindow(tokens, sum.model_main);   // the MAIN session's model sets the denominator
+  const warn = pct(process.env, "WORKFLOW_KIT_CONTEXT_THRESHOLD_PCT", 50);
+  const hard = pct(process.env, "WORKFLOW_KIT_CONTEXT_HARD_PCT", 70);
+  const absWarn = absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS", 150_000);
+  const absHard = absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_HARD_TOKENS", 180_000);
+  const pctLevel = levelOf(tokens, window, warn, hard);
+  const absLevel = absLevelOf(tokens, absWarn, absHard);
+  const level = Math.max(pctLevel, absLevel);
+  const percent = Math.round((100 * tokens) / window);
+  const bannerFor = (lv) => (absLevel > pctLevel ? absBanner(lv, tokens, lv === 2 ? absHard : absWarn, percent) : banner(lv, percent));
+  return { loc, st, cb, tokens, window, source, pctLevel, absLevel, level, percent, bannerText: level > 0 ? bannerFor(level) : "" };
+}
+// The state this measurement counts against. A level earned against one PERCENT denominator means nothing against another,
+// so a window change clears the history — except up to the ABSOLUTE level that is true now, which does not depend on the
+// denominator (a 182k hard stop on an assumed 200k window is not spent again when the window is inferred to be 1M).
+function epochState(o) {
+  const st = o.st;
+  if (st && st.window === o.window) return st;
+  const cap = (v) => Math.min(Number(v) || 0, o.absLevel);
+  return { window: o.window, fired: cap(st && st.fired), surfaced: cap(st && st.surfaced), blocked: cap(st && st.blocked),
+    compact: o.cb ? o.cb.id : (st ? st.compact : undefined), ...(st && typeof st.banner === "string" ? { banner: st.banner } : {}) };
+}
+
+// Stop. (1) A level NEWLY crossed in this epoch that no earlier event announced (a turn of reads fires no hook between two
+// prompts) is announced here: block ONCE with the banner. (2) A level that fired but whose banner the Owner-facing message did
+// not open with: block ONCE. Never when stop_hook_active; at most one block per level per epoch; fails OPEN. The boundary is
+// reconciled BEFORE either check, so a compaction clears an owed banner. BEST EFFORT: whether the desktop writes the final
+// assistant record before it runs Stop is unproven — then the measure is one turn behind, and the next event catches up.
 function stopMain(ev) {
   const loc = stateFileFor(ev);
   if (!loc) return ALLOW();
-  const st = readState(loc.stateFile);
-  if (!st || !(st.fired > (st.surfaced || 0)) || typeof st.banner !== "string") return ALLOW();
+  const o = observe(ev);
+  let st = o ? (o.tokens > 0 ? epochState(o) : o.st) : readState(loc.stateFile);
   const msg = ev.last_assistant_message;
   if (typeof msg !== "string") return ALLOW();
+  const owed = (banner) => `The context-window banner is owed and your message did not open with it. Put this line VERBATIM as the FIRST line of your message to the Owner, then continue:\n${banner}`;
+  if (o && o.tokens > 0 && o.level > 0 && !ev.stop_hook_active && o.level > ((st && st.fired) || 0)) {
+    const next = { ...(st || { window: o.window, fired: 0, surfaced: 0, blocked: 0, compact: o.cb ? o.cb.id : undefined }), fired: o.level, banner: o.bannerText };
+    if (msg.split("\n")[0].trim() === o.bannerText.trim()) { writeState(loc.stateDir, loc.stateFile, { ...next, surfaced: o.level }); return ALLOW(); }
+    if (!writeState(loc.stateDir, loc.stateFile, { ...next, blocked: o.level })) return ALLOW();   // cannot record the block ⇒ never spend it
+    process.stdout.write(JSON.stringify({ decision: "block", reason: owed(o.bannerText) }));
+    process.exit(0);
+  }
+  if (!st || !(st.fired > (st.surfaced || 0)) || typeof st.banner !== "string") return ALLOW();
   if (msg.split("\n")[0].trim() === st.banner.trim()) {
     writeState(loc.stateDir, loc.stateFile, { ...st, surfaced: st.fired });
     return ALLOW();
@@ -241,7 +313,7 @@ function stopMain(ev) {
   if (ev.stop_hook_active) return ALLOW();                  // already continuing from a block — never loop
   if ((st.blocked || 0) >= st.fired) return ALLOW();        // one block per level
   if (!writeState(loc.stateDir, loc.stateFile, { ...st, blocked: st.fired })) return ALLOW();   // cannot record the block ⇒ never spend it
-  process.stdout.write(JSON.stringify({ decision: "block", reason: `The context-window banner is owed and your message did not open with it. Put this line VERBATIM as the FIRST line of your message to the Owner, then continue:\n${st.banner}` }));
+  process.stdout.write(JSON.stringify({ decision: "block", reason: owed(st.banner) }));
   process.exit(0);
 }
 
@@ -252,41 +324,12 @@ function main(raw) {
   if (ev === null || typeof ev !== "object") return ALLOW();
   if ("agent_id" in ev || "agent_type" in ev) return ALLOW();      // never nag a subagent
   if (ev.hook_event_name === "Stop") return stopMain(ev);
-  const file = ev.transcript_path;
-  if (typeof file !== "string" || !file) return ALLOW();          // Codex payloads land here
-  let text;
-  try { if (!lstatSync(file).isFile()) return ALLOW(); text = readTail(file, TAIL_BYTES); } catch { return ALLOW(); }   // symlinked transcript: out of model, not read
-  // The compaction epoch: the newest compact_boundary IN THE TAIL. Only records after it measure the
-  // context (summarizeTranscript is shared with the token ledger and is left alone: the cut is made here).
-  const cb = lastBoundary(text);
-  const loc = stateFileFor(ev);
-  let st = loc ? readState(loc.stateFile) : null;
-  if (cb && loc && st && st.compact !== cb.id) {          // a DIFFERENT boundary than the one on record ⇒ a new epoch
-    st = { window: st.window, fired: 0, surfaced: 0, blocked: 0, compact: cb.id };
-    writeState(loc.stateDir, loc.stateFile, st);          // persisted even when this call stays silent, so Stop sees the reset
-  }
-  const sum = summarizeTranscript(cb ? text.slice(cb.end) : text);
-  // The MAIN session's newest record. A subagent's turn lands in the same transcript with its own,
-  // unrelated context size; measuring that would silence or fire this sensor on the wrong number.
-  const tokens = sum.context_now_main;
-  if (!(tokens > 0)) return ALLOW();
-  const { window, source } = resolveWindow(tokens, sum.model_main);   // the MAIN session's model sets the denominator
-  const warn = pct(process.env, "WORKFLOW_KIT_CONTEXT_THRESHOLD_PCT", 50);
-  const hard = pct(process.env, "WORKFLOW_KIT_CONTEXT_HARD_PCT", 70);
-  const absWarn = absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS", 150_000);
-  const absHard = absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_HARD_TOKENS", 180_000);
-  const pctLevel = levelOf(tokens, window, warn, hard);
-  const absLevel = absLevelOf(tokens, absWarn, absHard);
-  const level = Math.max(pctLevel, absLevel);
-  if (level === 0) return ALLOW();
-  if (!loc) return ALLOW();
-  // A level earned against one denominator means nothing against another, so a window change resets.
-  if (!st || st.window !== window) st = { window, fired: 0, surfaced: 0, blocked: 0, compact: cb ? cb.id : (st ? st.compact : undefined) };
-  if (level <= (st.fired || 0)) return ALLOW();            // each level fires once per epoch; a jump to 2 marks 1 done too
-  const percent = Math.round((100 * tokens) / window);
-  const bannerText = absLevel > pctLevel ? absBanner(level, tokens, level === 2 ? absHard : absWarn, percent) : banner(level, percent);
-  const text2 = message({ tokens, window, source, percent, level, bannerText });
-  writeState(loc.stateDir, loc.stateFile, { ...st, fired: level, banner: bannerText });   // an announcement never blocks: if it cannot be remembered it may repeat, and a repeat is visible — silence is not
+  const o = observe(ev);
+  if (!o || !(o.tokens > 0) || o.level === 0 || !o.loc) return ALLOW();
+  const st = epochState(o);
+  if (o.level <= (st.fired || 0)) return ALLOW();            // each level fires once per epoch; a jump to 2 marks 1 done too
+  const text2 = message({ tokens: o.tokens, window: o.window, source: o.source, percent: o.percent, level: o.level, bannerText: o.bannerText });
+  writeState(o.loc.stateDir, o.loc.stateFile, { ...st, fired: o.level, banner: o.bannerText });   // an announcement never blocks: if it cannot be remembered it may repeat, and a repeat is visible — silence is not
   try { process.stderr.write(`sensor-context-pressure: ${text2}\n`); } catch { /* ignore */ }
   const hookEventName = ev.hook_event_name === "UserPromptSubmit" ? "UserPromptSubmit" : "PreToolUse";
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: text2 } }));
