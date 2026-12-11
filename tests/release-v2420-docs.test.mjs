@@ -21,7 +21,7 @@ test("CHIP_BRIEF § 5 carries the gating budget: precommit, stakes, 2x trip wire
   const order = ["(1) RULE #1", "(2) Root cause", "(3) KISS", "(4) Zoom Out"].map((t) => g.indexOf(t));
   assert.ok(order.every((n) => n >= 0) && order.every((n, k) => k === 0 || n > order[k - 1]), "the four questions appear in the fixed order");
   assert.match(g, /whole not worth its cost ⇒ an Owner ask\./);
-  assert.match(g, /\(1\) RULE #1: an accepted finding the Owner would meet\?/);
+  assert.match(g, /\(1\) RULE #1: an accepted finding that passes it left\?/);
   assert.match(g, /\*\*No scheduled check-ins;\*\* speak when something changes\./);
 });
 

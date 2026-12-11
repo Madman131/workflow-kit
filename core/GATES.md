@@ -103,8 +103,8 @@ additionally owes. The disposition **doctrine** — the rubric, **Precedence**, 
 `core/WORKFLOW.md` § Gate, in full and without a copy here. Distinct from **Precedence** — which forbids `DEFER`ring a strict-list failure on rarity; these two fire on a `DEFER` that is individually legitimate.*
 
 - **Self-contradiction ESCALATEs — never a silent PM-DEFER.** Before finalizing any `DEFER`, ask:
-  *does deferring this leave the change contradicting its own stated purpose, or a named invariant it
-  claims?* If yes → `ESCALATE` the fix-now-vs-defer trade to the Owner, don't PM-`DEFER` it. Scope the
+  *does deferring this leave the change contradicting its own stated purpose, or an invariant the Owner
+  set (an agent-written one is dropped, `core/FOUNDATIONS.md` RULE #1)?* If yes → `ESCALATE` the fix-now-vs-defer trade to the Owner, don't PM-`DEFER` it. Scope the
   **check** to the change's stated purpose so it fires rarely, not on every deferrable edge.
 - **A behavioral DEFER gets a labeled characterization test.** When the deferred item is a *behavioral*
   limitation (not a build-it-later feature), add a test asserting the **current** behavior, labeled

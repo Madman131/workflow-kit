@@ -25,6 +25,8 @@ test("the release note states the rule, the stakes, the two-review stop and the 
   assert.match(n, /Two failed reviews stop the work/);
   assert.match(n, /"leave it" first/);
   assert.match(n, /No `settings\.json` change/);
+  assert.match(n, /`core\/ARTIFACT_CLASS\.md`/);
+  assert.match(n, /keeping the repo's model binding/);
 });
 
 test("the kit's stakes line ships in the BINDINGS template and the leave-it-first sentence in OWNER_COMMS", () => {

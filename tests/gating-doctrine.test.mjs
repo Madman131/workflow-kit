@@ -414,8 +414,17 @@ test("RULE #1 ships with all THREE harm targets, on every surface that applies i
   // The bookend re-screens by RULE #1, and the two-failed-reviews stop is in the ladder too.
   assert.match(f, /one that fails RULE #1 now, or whose trigger no longer fires, is a named residual/);
   assert.match(read("core/WORKFLOW.md"), /one that fails RULE #1 now, or whose trigger no longer fires, is a named residual/);
-  assert.match(read("core/WORKFLOW.md"), /A second failed review of the same thing stops the work: ask the Owner first whether to live with it/);
+  assert.match(read("core/WORKFLOW.md"), /A second failed review of the same thing stops the work before R3: ask the Owner first whether to live with it/);
   assert.match(read("core/ARTIFACT_CLASS.md"), /a finding that passes RULE #1 folds by default/);
+  // Codex gate fix pass: a strict-list failure is never deferred as 'rare'; a printed contract carries the screen slot, the two-review stop and the leave-it option.
+  assert.match(read("core/WORKFLOW.md"), /a strict-list failure skips this question: `REMEDIATE`, or `HOLD` and escalate/);
+  const printedHook = read("hooks/guard-gate-ladder.mjs").replace(/\\n`\s*\+\s*`\s*/g, " ").replace(/\s+/g, " ");
+  for (const t of ["ACTION-SCREEN <—|named per RULE #1>", "A strict-list failure skips this", "A second failed review of the same thing stops the work before R3",
+                   "its first option is always \"leave it\"", "re-screened by RULE #1"]) {
+    assert.ok(printedHook.includes(t), `the printed contract must carry "${t}"`);
+  }
+  assert.match(read("core/GATES.md").replace(/\s+/g, " "), /an invariant the Owner set \(an agent-written one is dropped/);
+  assert.match(read("core/OPERATE.md"), /FAIL, where its failure would be a HARM \(`core\/REVIEW\.md`\), until proven by execution/);
   assert.doesNotMatch(read("core/ARTIFACT_CLASS.md"), /in the declared threat model/);
   assert.match(f, /Strict list: a reachable harm blocks however rare/);
   assert.match(f, /What the Owner has said is fine to lose is off the list/);
@@ -440,7 +449,7 @@ test("RULE #1 ships with all THREE harm targets, on every surface that applies i
   // surfaces that carry it, not only the one that happened to already have a pin.
   assert.match(w, /Review weight follows stakes: a standard T2 is two cold seats; a flag or declared stakes keeps the full depth/);
   assert.match(w, /can you name the moment in an ordinary month of the Owner's use when this hurts \*\*\(1\) the Owner\/user, \(2\) the usability of the product, or \(3\) the FUNCTIONALITY of the code\*\*/);
-  assert.match(w, /\*\*Blank ⇒ NOTE\*\* \*\(the strict list — money · someone else getting in · irreversible or prod write, unless the stakes line says that loss is fine — and gate-ran-lighter-than-mandate screen FIRST; none exit here\)\*: recorded here/);
+  assert.match(w, /\*\*Blank ⇒ NOTE\*\* \*\(the strict list — money · someone else getting in · irreversible or an agent's prod write, unless the stakes line in `core\/BINDINGS\.md` says that loss is fine; blank ⇒ ask once — and gate-ran-lighter-than-mandate screen FIRST; none exit here\)\*: recorded here/);
   assert.match(w, /does it happen in that ordinary use, on the candidate \*\*as shipped\*\*\?/);
   assert.match(w, /the total spent so far plus this fix/);
   assert.match(w, /Precedence applies only to the strict list/);
@@ -546,7 +555,7 @@ test("Precedence screens BEFORE the NOTE exit, and the carve-outs survive the ru
   // is blank on all three targets and ships as a NOTE. The repair is a SCREEN, not a longer list:
   // a list has to be maintained at ten and drifts; a screen composes.
   const w = read("core/WORKFLOW.md");
-  assert.match(w, /the strict list — money · someone else getting in · irreversible or prod write, unless the stakes line says that loss is fine — and gate-ran-lighter-than-mandate screen FIRST; none exit here/,
+  assert.match(w, /the strict list — money · someone else getting in · irreversible or an agent's prod write, unless the stakes line in `core\/BINDINGS\.md` says that loss is fine; blank ⇒ ask once — and gate-ran-lighter-than-mandate screen FIRST; none exit here/,
     "the NOTE exit must not outrank the strict list OR the gate-ran-lighter carve-out — the credential-leak hole and its second key");
   // THE KEYSTONE of round 2: the brake binds to the NOTE exit itself. Round 1 patched surfaces;
   // this binds the exit once, so a reviewer-rated BLOCKER screened to NOTE leaves an auditable
