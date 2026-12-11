@@ -92,7 +92,7 @@ rule above: `.agents/skills/orchestrate/PROTOCOLS.md` — read it before writing
 
 ## Thread restart
 Codex twin: `AGENTS.md` § Thread restart.
-1. At EVERY chip landing, after merge and closeout, the PM reports the landing (landed SHA and actuals) to the Architect/Owner, writes a pointer-style digest via `/thread-restart` and goes on to the next approved chip, even while a push GO is pending (nothing is pushed without it).
+1. At EVERY chip landing, after merge and closeout, the PM reports the landing (landed SHA and actuals) to the Architect/Owner, writes a pointer-style digest (`/thread-restart` Step 1 only) and goes on to the next approved chip, even with a push GO pending (nothing is pushed without it).
 2. Mid-chip, obey the context-pressure sensor's banners (`.claude/hooks/sensor-context-pressure.mjs`): at ~50% restart at the next safe breakpoint (push or chip end); at ~70% stop and restart before further work.
 3. The digest records the finished chip's token totals (`node scripts/token-report.mjs --by session`) and this session's own boot cost — the `context_now` of its first row in `.claude/metrics/tokens.jsonl` (the first row with this session's `session_id`).
 4. A Builder (subagent or headless) near ~70% gets a fresh session and lane file with a digest-style handoff, not more briefs.

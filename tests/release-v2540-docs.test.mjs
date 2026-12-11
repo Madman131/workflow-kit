@@ -44,8 +44,7 @@ test("a landing never stops a thread: the PM skill, the Architect skill and the 
   const pm = section(flat("skills/orchestrate/SKILL.md"), "## Thread restart");
   const ar = section(flat("skills/architect-build/SKILL.md"), "## Thread restart");
   for (const [who, s] of [["PM", pm], ["Architect", ar]]) {
-    assert.match(s, /writes a pointer-style digest via `\/thread-restart` and goes on to the next approved chip/, who);
-    assert.match(s, /goes on to the next approved chip, even while a push GO is pending \(nothing is pushed without it\)/, who);
+    assert.match(s, /writes a pointer-style digest \(`\/thread-restart` Step 1 only\) and goes on to the next approved chip, even with a push GO pending \(nothing is pushed without it\)/, who);
     assert.doesNotMatch(s, /and stops/, `${who}: the landing no longer ends in a stop`);
     assert.doesNotMatch(s, /150k\/180k|180k/, who);
   }
@@ -53,15 +52,15 @@ test("a landing never stops a thread: the PM skill, the Architect skill and the 
     assert.match(ar, /the 150k-token note says save or refresh the digest and keep working/);
   }
   const t = section(flat("templates/CLAUDE.md.tmpl"), "## Thread restart");
-  assert.match(t, /At EVERY chip landing report the landing, write a pointer-style digest via `\/thread-restart` and go on to the next chip; at ~70% context \(the sensor's hard-stop banner\) stop and restart\./);
+  assert.match(t, /At EVERY chip landing report it, write a digest \(`\/thread-restart` Step 1 only\) and go on to the next approved chip; at ~70% context \(the sensor's hard-stop banner\) stop and restart\./);
   assert.doesNotMatch(t, /and stop;|180k/);
   // the adopter CLAUDE.md caps are tight: the new line is no longer than the old one (189 bytes for the changed sentence)
-  const sentence = read("templates/CLAUDE.md.tmpl").split("\n").find((l) => l.startsWith("At EVERY chip landing report the landing")).split(" Codex twin:")[0];
+  const sentence = read("templates/CLAUDE.md.tmpl").split("\n").find((l) => l.startsWith("At EVERY chip landing report it")).split(" Codex twin:")[0];
   assert.ok(Buffer.byteLength(sentence) <= 189, `the template sentence is ${Buffer.byteLength(sentence)} bytes`);
 });
 
 test("the Codex template: digest at a landing and go on; restart only after a compaction or a corrected thread", () => {
   const s = section(flat("templates/AGENTS.md.tmpl"), "## Thread restart");
-  assert.match(s, /at EVERY chip landing and go on; restart only after an auto-compaction or when a corrected thread returns to obsolete work/);
+  assert.match(s, /Run `\/thread-restart` Step 1 only at EVERY chip landing and go on; run all of it only after an auto-compaction or when a corrected thread returns to obsolete work/);
   assert.match(s, /No token sensor, so no percentage trigger/);
 });

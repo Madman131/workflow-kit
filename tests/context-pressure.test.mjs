@@ -615,6 +615,8 @@ test("sequence table: every row asserts the exact announce/block outcome per eve
       { w: [90_000], ev: "ups", want: "none" }, { a: [160_000], ev: "stop", msg: "Working.", want: "block2+note" }, { ev: "stop", msg: "Working.", want: "none" }]],
     ["the note and a percent level cross in one event: one message carries both", [
       { w: [90_000], ev: "ups", want: "none" }, { a: [160_000], ev: "ups", want: "ann2+note" }, { ev: "stop", msg: "Working.", want: "block2" }, { ev: "stop", msg: "Working.", want: "none" }]],
+    ["a percent banner announced at 145k and surfaced at Stop when the thread is at 155k does not hide the now-due note", [
+      { w: [145_000], ev: "ups", want: "ann2" }, { w: [155_000, M], ev: "stop", msg: `${HARD(73)}\nrest`, want: "blocknote" }, { ev: "stop", msg: "Working.", want: "none" }]],
     ["a percent banner surfaced at Stop does not hide an owed note", [
       { w: [90_000], ev: "ups", want: "none" }, { a: [160_000], ev: "stop", msg: `${HARD(80)}\nrest`, want: "blocknote" }, { ev: "stop", msg: "Working.", want: "none" }]],
     ["a model switch (1M to 200k) never re-announces a level or the note fired in the epoch", [
