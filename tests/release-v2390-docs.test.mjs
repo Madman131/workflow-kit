@@ -25,7 +25,7 @@ test("core/README STATE defines the snapshot block once", () => {
 test("AGENTS template carries the Codex thread-restart twin", () => {
   const s = section(flat("templates/AGENTS.md.tmpl"), "## Thread restart");
   assert.match(s, /After any auto-compaction re-read the snapshot \(`core\/README\.md` § STATE\) and the governing procedure; never resume superseded work/);
-  assert.match(s, /Run `\/thread-restart` Step 1 only at EVERY chip landing and go on; run all of it only after an auto-compaction or when a corrected thread returns to obsolete work/);
+  assert.match(s, /Run `\/thread-restart` Step 1 only at EVERY chip landing and go on; run all of it only when a corrected thread returns to obsolete work/);
   assert.match(s, /Never interrupt an active write, test or review; one execution owner during handoff/);
   assert.doesNotMatch(s, /commands\/codex\/thread-restart/, "no kit-only path in the adopter entry");
   assert.match(s, /No token sensor, so no percentage trigger/);

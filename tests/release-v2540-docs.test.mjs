@@ -61,6 +61,6 @@ test("a landing never stops a thread: the PM skill, the Architect skill and the 
 
 test("the Codex template: digest at a landing and go on; restart only after a compaction or a corrected thread", () => {
   const s = section(flat("templates/AGENTS.md.tmpl"), "## Thread restart");
-  assert.match(s, /Run `\/thread-restart` Step 1 only at EVERY chip landing and go on; run all of it only after an auto-compaction or when a corrected thread returns to obsolete work/);
+  assert.match(s, /Run `\/thread-restart` Step 1 only at EVERY chip landing and go on; run all of it only when a corrected thread returns to obsolete work/);
   assert.match(s, /No token sensor, so no percentage trigger/);
 });
