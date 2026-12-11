@@ -30,22 +30,20 @@
 //   5. otherwise 200k, ASSUMED. The message says which of these it used, because a percentage
 //      against a guessed denominator is a number that looks more exact than it is.
 //
-// WHEN IT SPEAKS: two levels, each ONCE per compaction epoch — a warning and a HARD STOP, each set by TWO
-// lines, and the HIGHER level wins:
-//   · the percent lines — WORKFLOW_KIT_CONTEXT_THRESHOLD_PCT (default 50) and WORKFLOW_KIT_CONTEXT_HARD_PCT
-//     (default 70) of the window above;
-//   · the ABSOLUTE lines — WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS (default 150000) and
-//     WORKFLOW_KIT_CONTEXT_ABS_HARD_TOKENS (default 180000), whatever the window. WHY: probe of 1,042 desktop
-//     transcripts (2026-12-10): of 352 auto compactions, 334 came after 60+ idle minutes, none below 200,493
-//     tokens on a 1M-window model, and only the ones at 938k+ came at the window's edge. The percent lines
-//     (500k/700k of 1M) therefore almost never spoke first. The idle trigger is real but UNPREDICTABLE at
-//     Stop (23% of 60+ minute resumes at 200k+ compacted; the rate moved from ~1% in Jul-Sep to ~40-50% in
-//     Nov-Dec), and a resume-time notice was rejected because whether a UserPromptSubmit hook runs before
-//     or after the compaction is UNPROVEN. So there is NO idle warning: the absolute lines sit 10% (hard)
-//     under the lowest measured compaction and cover the idle case without a new event or a nag on a
-//     waiting stop. The banner names which line fired.
-// A session that jumps straight past the hard line fires only the hard stop (and counts the warning as
-// done). THE EPOCH: the newest `compact_boundary` record in the transcript tail (auto or manual; its uuid,
+// WHEN IT SPEAKS: two kinds of message, each ONCE per compaction epoch.
+//   · the percent LEVELS — a warning and a HARD STOP at WORKFLOW_KIT_CONTEXT_THRESHOLD_PCT (default 50) and
+//     WORKFLOW_KIT_CONTEXT_HARD_PCT (default 70) of the window above. They are Owner banners and are enforced
+//     as the first line of the next Owner message, as since v2.37.1. Those numbers are the Owner's.
+//   · ONE absolute NOTE at 150000 tokens (WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS), whatever the window. WHY: probe of
+//     1,042 desktop transcripts (2026-12-10): of 352 auto compactions, 334 came after 60+ idle minutes and none below
+//     200,493 tokens on a 1M-window model. The note says: save or refresh the digest and KEEP WORKING. It never says
+//     stop or restart, is not an Owner banner and is not enforced as a first line. WHY NOT STOP (v2.54.0): v2.52.0 told
+//     a thread to stop at 180k, which is 18% of a 1M window; a busy thread was left idle all night at 11% context, and
+//     idle is exactly what makes the app compact (334 of 352). The risk is a thread that goes IDLE large, not one that
+//     works; the digest is the protection, and writing it needs no restart.
+// A session that jumps straight past the hard percent line fires only the hard stop (and counts the warning as
+// done). The note is independent of the levels: it fires once at 150k, in the same message when both are new.
+// THE EPOCH: the newest `compact_boundary` record in the transcript tail (auto or manual; its uuid,
 // else its timestamp, is its identity) starts a new epoch — when that identity differs from the one in
 // state, the levels reset, so a regrown thread warns again; and only records AFTER that boundary measure the
 // context (a boundary with no later main record is silence, never the stale pre-compact size). A boundary
@@ -59,9 +57,9 @@
 //
 // STOP (Owner ruling D-50: alerts were being blown past unseen): Stop shares ONE read-reconcile-measure path with
 // every other event (`observe`) and does two things, each at most ONCE per level per epoch, never when
-// stop_hook_active, failing OPEN on any error: (1) a level NEWLY crossed that no earlier event announced — a turn
-// of reads fires no hook between two prompts, so a thread can cross 150k/180k and go idle unwarned — is announced
-// by blocking with the banner; (2) a level that fired but whose banner the final message's first line is not is
+// stop_hook_active, failing OPEN on any error: (1) a level NEWLY crossed (and the 150k note, when no earlier event gave it —
+// a turn of reads fires no hook between two prompts, so a thread can cross the line and go IDLE unwarned) is announced
+// by blocking once with the banner or the note; (2) a level that fired but whose banner the final message's first line is not is
 // enforced the same way ({"decision":"block","reason":…}, exit 0). It does NOT fire on a waiting stop whose level
 // has not changed. The boundary is reconciled before either check, so a compaction clears an owed banner.
 // BEST EFFORT: whether the desktop writes the final assistant record before it runs Stop is UNPROVEN; if not, the
@@ -165,11 +163,9 @@ function absTokens(env, key, dflt) {
   return Number.isSafeInteger(v) && v > 0 ? v : dflt;
 }
 
-// EXPORTED for the test: 0 below the absolute warn line, 1 at/above it, 2 at/above the absolute hard line.
-export function absLevelOf(tokens, warnTokens, hardTokens) {
-  if (tokens >= hardTokens) return 2;
-  if (tokens >= warnTokens) return 1;
-  return 0;
+// EXPORTED for the test: 0 below the absolute line, 1 at/above it. There is one line and no hard stop.
+export function absLevelOf(tokens, line) {
+  return tokens >= line ? 1 : 0;
 }
 
 // EXPORTED for the test: the newest compact_boundary record in the text — { id, end } where end is the
@@ -202,14 +198,12 @@ export function banner(level, percent) {
     : `**CONTEXT WINDOW WARNING — ~${percent}%: restart this thread at the next natural breakpoint (push / chip end)**`;
 }
 
-// EXPORTED for the test: the banner when the ABSOLUTE line decided the level (it names the line and why it exists).
-export function absBanner(level, tokens, line, percent) {
+// EXPORTED for the test: the absolute NOTE. It names the line and why it exists, tells the thread to save or refresh its
+// digest and carry on, and is NOT an Owner banner (no first-line rule). It never says stop or restart.
+export function noteText(tokens, line, percent) {
   const k = (n) => `${Math.round(n / 1000)}k`;
   const lineText = line % 1000 === 0 ? `${line / 1000}k` : `${line}-token`;   // an override that is not a whole thousand is printed exactly
-  const why = `~${k(tokens)} tokens (at or above the ${lineText} absolute line; ~${percent}% of the window): the app can auto-compact large threads from ~200k tokens after about an hour idle`;
-  return level === 2
-    ? `**CONTEXT WINDOW — HARD STOP ${why}; write the restart digest now and restart before further work**`
-    : `**CONTEXT WINDOW WARNING — ${why}; restart this thread at the next natural breakpoint (push / chip end)**`;
+  return `CONTEXT NOTE — ~${k(tokens)} tokens (at or above the ${lineText} line; ~${percent}% of the window): the app can auto-compact a large thread that sits idle for about an hour. Save or refresh your digest now and keep working; this is not an Owner banner.`;
 }
 
 export function message({ tokens, window, source, percent, level, bannerText }) {
@@ -225,8 +219,9 @@ function stateFileFor(ev) {
   const stateDir = process.env.WORKFLOW_KIT_CONTEXT_STATE_DIR || os.tmpdir();
   return { stateDir, stateFile: path.join(stateDir, `workflow-kit-context-${key.replace(/[^A-Za-z0-9._-]/g, "_")}`) };
 }
-// State is JSON: { window, fired, surfaced, blocked, banner } — the highest level announced, the highest
-// seen as an Owner-message first line, the highest a Stop block was spent on, and the banner text to match.
+// State is JSON: { window, fired, surfaced, blocked, banner, note } — the highest level announced, the highest
+// seen as an Owner-message first line, the highest a Stop block was spent on, the banner text to match, and 1 once the
+// 150k note has been given in this epoch.
 function readState(stateFile) {
   try {
     const st = JSON.parse(readFileSync(stateFile, "utf8"));
@@ -271,14 +266,11 @@ function observe(ev) {
   const { window, source } = resolveWindow(tokens, sum.model_main);   // the MAIN session's model sets the denominator
   const warn = pct(process.env, "WORKFLOW_KIT_CONTEXT_THRESHOLD_PCT", 50);
   const hard = pct(process.env, "WORKFLOW_KIT_CONTEXT_HARD_PCT", 70);
-  const absWarn = absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS", 150_000);
-  const absHard = absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_HARD_TOKENS", 180_000);
-  const pctLevel = levelOf(tokens, window, warn, hard);
-  const absLevel = absLevelOf(tokens, absWarn, absHard);
-  const level = Math.max(pctLevel, absLevel);
+  const absLine = absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS", 150_000);
+  const level = levelOf(tokens, window, warn, hard);
+  const absLevel = absLevelOf(tokens, absLine);
   const percent = Math.round((100 * tokens) / window);
-  const bannerFor = (lv) => (absLevel > pctLevel ? absBanner(lv, tokens, lv === 2 ? absHard : absWarn, percent) : banner(lv, percent));
-  return { loc, st, cb, tokens, window, source, pctLevel, absLevel, level, percent, bannerText: level > 0 ? bannerFor(level) : "" };
+  return { loc, st, cb, tokens, window, source, level, absLevel, percent, bannerText: level > 0 ? banner(level, percent) : "", noteText: absLevel > 0 ? noteText(tokens, absLine, percent) : "" };
 }
 // The state this measurement counts against: the one on record, else a fresh one. History resets ONLY at a compaction (a new
 // epoch, in `observe`) or a new session — never at a window change, so a model switch never re-announces a level already
@@ -301,23 +293,27 @@ function stopMain(ev) {
   const msg = ev.last_assistant_message;
   if (typeof msg !== "string") return ALLOW();
   const owed = (banner) => `The context-window banner is owed and your message did not open with it. Put this line VERBATIM as the FIRST line of your message to the Owner, then continue:\n${banner}`;
+  // The 150k note rides on the first block this Stop makes, or is the block itself; once per epoch; never on a continuation.
+  const noteOwed = o.tokens > 0 && o.absLevel > 0 && !ev.stop_hook_active && !(st && st.note);
+  const tail = noteOwed ? `\n${o.noteText}` : "";
+  const block = (reason) => { process.stdout.write(JSON.stringify({ decision: "block", reason })); process.exit(0); };
   if (o.tokens > 0 && o.level > 0 && !ev.stop_hook_active && o.level > ((st && st.fired) || 0)) {
     const next = { ...st, fired: o.level, banner: o.bannerText };
-    if (msg.split("\n")[0].trim() === o.bannerText.trim()) { writeState(loc.stateDir, loc.stateFile, { ...next, surfaced: o.level }); return ALLOW(); }
-    if (!writeState(loc.stateDir, loc.stateFile, { ...next, blocked: o.level })) return ALLOW();   // cannot record the block ⇒ never spend it
-    process.stdout.write(JSON.stringify({ decision: "block", reason: owed(o.bannerText) }));
-    process.exit(0);
+    if (msg.split("\n")[0].trim() === o.bannerText.trim()) { st = { ...next, surfaced: o.level }; writeState(loc.stateDir, loc.stateFile, st); }
+    else {
+      if (!writeState(loc.stateDir, loc.stateFile, { ...next, blocked: o.level, ...(noteOwed ? { note: 1 } : {}) })) return ALLOW();   // cannot record the block ⇒ never spend it
+      return block(owed(o.bannerText) + tail);
+    }
+  } else if (st && st.fired > (st.surfaced || 0) && typeof st.banner === "string") {
+    if (msg.split("\n")[0].trim() === st.banner.trim()) { st = { ...st, surfaced: st.fired }; writeState(loc.stateDir, loc.stateFile, st); }
+    else if (!ev.stop_hook_active && (st.blocked || 0) < st.fired) {   // already continuing from a block — never loop; one block per level
+      if (!writeState(loc.stateDir, loc.stateFile, { ...st, blocked: st.fired, ...(noteOwed ? { note: 1 } : {}) })) return ALLOW();
+      return block(owed(st.banner) + tail);
+    }
   }
-  if (!st || !(st.fired > (st.surfaced || 0)) || typeof st.banner !== "string") return ALLOW();
-  if (msg.split("\n")[0].trim() === st.banner.trim()) {
-    writeState(loc.stateDir, loc.stateFile, { ...st, surfaced: st.fired });
-    return ALLOW();
-  }
-  if (ev.stop_hook_active) return ALLOW();                  // already continuing from a block — never loop
-  if ((st.blocked || 0) >= st.fired) return ALLOW();        // one block per level
-  if (!writeState(loc.stateDir, loc.stateFile, { ...st, blocked: st.fired })) return ALLOW();   // cannot record the block ⇒ never spend it
-  process.stdout.write(JSON.stringify({ decision: "block", reason: owed(st.banner) }));
-  process.exit(0);
+  if (!noteOwed) return ALLOW();
+  if (!writeState(loc.stateDir, loc.stateFile, { ...st, note: 1 })) return ALLOW();   // cannot record the block ⇒ never spend it
+  return block(o.noteText);
 }
 
 function main(raw) {
@@ -328,11 +324,13 @@ function main(raw) {
   if ("agent_id" in ev || "agent_type" in ev) return ALLOW();      // never nag a subagent
   if (ev.hook_event_name === "Stop") return stopMain(ev);
   const o = observe(ev);
-  if (!o || !(o.tokens > 0) || o.level === 0 || !o.loc) return ALLOW();
+  if (!o || !(o.tokens > 0) || (o.level === 0 && o.absLevel === 0) || !o.loc) return ALLOW();
   const st = stateOf(o);
-  if (o.level <= (st.fired || 0)) return ALLOW();            // each level fires once per epoch; a jump to 2 marks 1 done too
-  const text2 = message({ tokens: o.tokens, window: o.window, source: o.source, percent: o.percent, level: o.level, bannerText: o.bannerText });
-  writeState(o.loc.stateDir, o.loc.stateFile, { ...st, fired: o.level, banner: o.bannerText });   // an announcement never blocks: if it cannot be remembered it may repeat, and a repeat is visible — silence is not
+  const levelNew = o.level > (st.fired || 0);                // each level fires once per epoch; a jump to 2 marks 1 done too
+  const noteNew = o.absLevel > 0 && !st.note;                // the 150k note: once per epoch
+  if (!levelNew && !noteNew) return ALLOW();
+  const text2 = [levelNew ? message({ tokens: o.tokens, window: o.window, source: o.source, percent: o.percent, level: o.level, bannerText: o.bannerText }) : "", noteNew ? o.noteText : ""].filter(Boolean).join("\n");
+  writeState(o.loc.stateDir, o.loc.stateFile, { ...st, ...(levelNew ? { fired: o.level, banner: o.bannerText } : {}), ...(noteNew ? { note: 1 } : {}) });   // an announcement never blocks: if it cannot be remembered it may repeat, and a repeat is visible — silence is not
   try { process.stderr.write(`sensor-context-pressure: ${text2}\n`); } catch { /* ignore */ }
   const hookEventName = ev.hook_event_name === "UserPromptSubmit" ? "UserPromptSubmit" : "PreToolUse";
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: text2 } }));

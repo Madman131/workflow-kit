@@ -27,9 +27,7 @@ test("the release note states the lines, the reset, the no-idle-warning decision
 
 test("the hook header states the absolute lines, the epoch and why there is no idle warning", () => {
   const h = read("hooks/sensor-context-pressure.mjs").replace(/\n\/\/ ?/g, " ").replace(/\s+/g, " ");
-  assert.match(h, /WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS \(default 150000\)/);
-  assert.match(h, /WORKFLOW_KIT_CONTEXT_ABS_HARD_TOKENS \(default 180000\)/);
-  assert.match(h, /so there is NO idle warning/i);
+  assert.match(h, /ONE absolute NOTE at 150000 tokens \(WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS\)/);   // v2.54.0: one line; the 180k hard line and its override are gone
   assert.match(h, /UNPROVEN/);
   assert.match(h, /that has scrolled out of the tail resets nothing/);
   assert.match(h, /History resets ONLY at a compaction or a new session — never at a window change/);
@@ -37,13 +35,13 @@ test("the hook header states the absolute lines, the epoch and why there is no i
 });
 
 test("the skills and the template tell an agent about the absolute lines", () => {
-  // skills/orchestrate/SKILL.md is deliberately NOT edited: it is mirrored into ~/.claude/skills and ~/.agents/skills (npm run check:orchestrate-user), so an edit needs a global write.
-  for (const f of ["skills/architect-build/SKILL.md"]) {
+  // v2.54.0: one 150k note that says keep working; the 180k hard stop is gone (tests/release-v2540-docs.test.mjs pins the new text).
+  for (const f of ["skills/architect-build/SKILL.md", "skills/orchestrate/SKILL.md"]) {   // orchestrate/SKILL.md sits at its 1400-word cap: it keeps its banner line only
     const s = flat(f);
-    assert.match(s, /; 150k\/180k tokens fire too\./, f);
+    if (f.includes("architect")) assert.match(s, /the 150k-token note says save or refresh the digest and keep working/, f);
     assert.match(s, /~70% stop and restart before further work/, f);
   }
-  assert.match(flat("templates/CLAUDE.md.tmpl"), /at ~70% context or ~180k tokens \(the sensor's hard-stop banner\) stop and restart/);
+  assert.match(flat("templates/CLAUDE.md.tmpl"), /at ~70% context \(the sensor's hard-stop banner\) stop and restart/);
 });
 
 test("the probe receipt names its evidence, its numbers and what it does not prove", () => {

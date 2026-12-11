@@ -1,4 +1,4 @@
-// workflow-kit — scripts/mutate-context-alarm.mjs. Mutation proofs for hooks/sensor-context-pressure.mjs (v2.52.0). Usage: node scripts/mutate-context-alarm.mjs [kit root]
+// workflow-kit — scripts/mutate-context-alarm.mjs. Mutation proofs for hooks/sensor-context-pressure.mjs (v2.52.0, reworked v2.54.0). Usage: node scripts/mutate-context-alarm.mjs [kit root]
 // Applies each mutation to the hook, runs tests/context-pressure.test.mjs, expects a FAIL, restores from the original bytes.
 import { readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -7,14 +7,25 @@ const kit = path.resolve(process.argv[2] || ".");
 const hook = path.join(kit, "hooks", "sensor-context-pressure.mjs");
 const orig = readFileSync(hook, "utf8");
 const M = [
-  ["abs level never fires", "  if (tokens >= hardTokens) return 2;", "  if (false) return 2;\n  return 0;"],
-  ["abs warn line off by one (>)", "  if (tokens >= warnTokens) return 1;", "  if (tokens > warnTokens) return 1;"],
-  ["abs hard line off by one (>)", "  if (tokens >= hardTokens) return 2;", "  if (tokens > hardTokens) return 2;"],
-  ["level ignores the absolute lines", "const level = Math.max(pctLevel, absLevel);", "const level = pctLevel;"],
-  ["level ignores the percent lines", "const level = Math.max(pctLevel, absLevel);", "const level = absLevel;"],
-  ["level is the LOWER of the two", "const level = Math.max(pctLevel, absLevel);", "const level = Math.min(pctLevel, absLevel);"],
-  ["abs banner never used", "absLevel > pctLevel ? absBanner(", "false ? absBanner("],
-  ["abs banner used whenever abs fires", "absLevel > pctLevel ? absBanner(", "absLevel > 0 ? absBanner("],
+  ["abs level never fires", "return tokens >= line ? 1 : 0;", "return 0;"],
+  ["abs line off by one (>)", "return tokens >= line ? 1 : 0;", "return tokens > line ? 1 : 0;"],
+  ["abs line always fires", "return tokens >= line ? 1 : 0;", "return tokens > 0 ? 1 : 0;"],
+  ["abs line default drifts back to 180k", 'absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS", 150_000)', 'absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS", 180_000)'],
+  ["the percent level takes the absolute line into account", "const level = levelOf(tokens, window, warn, hard);", "const level = Math.max(levelOf(tokens, window, warn, hard), absLevelOf(tokens, absLine) * 2);"],
+  ["the note is never given by an event", "const noteNew = o.absLevel > 0 && !st.note;", "const noteNew = false;"],
+  ["the note repeats at every event", "const noteNew = o.absLevel > 0 && !st.note;", "const noteNew = o.absLevel > 0;"],
+  ["the note is not remembered by an event", "...(noteNew ? { note: 1 } : {}) });", "});"],
+  ["the note replaces the percent banner when both are new", "const text2 = [levelNew ? message(", "const text2 = [levelNew && !noteNew ? message("],
+  ["the note says stop", "Save or refresh your digest now and keep working;", "Stop and restart now;"],
+  ["the note asks to be the first line", "this is not an Owner banner.`;", "put this line VERBATIM as the FIRST line of your next message.`;"],
+  ["Stop never gives the note", "  if (!noteOwed) return ALLOW();\n", "  return ALLOW();\n"],
+  ["Stop's note ignores stop_hook_active", "o.absLevel > 0 && !ev.stop_hook_active && !(st && st.note);", "o.absLevel > 0 && !(st && st.note);"],
+  ["Stop's note block spends nothing", "if (!writeState(loc.stateDir, loc.stateFile, { ...st, note: 1 })) return ALLOW();", "if (false) return ALLOW();"],
+  ["Stop's note block is spent even when it cannot be recorded", "if (!writeState(loc.stateDir, loc.stateFile, { ...st, note: 1 })) return ALLOW();", "writeState(loc.stateDir, loc.stateFile, { ...st, note: 1 });"],
+  ["the note rides a percent block without being recorded (new level)", "{ ...next, blocked: o.level, ...(noteOwed ? { note: 1 } : {}) })) return ALLOW();", "{ ...next, blocked: o.level })) return ALLOW();"],
+  ["the note rides a percent block without being recorded (owed banner)", "{ ...st, blocked: st.fired, ...(noteOwed ? { note: 1 } : {}) })) return ALLOW();", "{ ...st, blocked: st.fired })) return ALLOW();"],
+  ["the note never rides a percent block", "return block(owed(o.bannerText) + tail);", "return block(owed(o.bannerText));"],
+  ["a surfaced banner at Stop swallows an owed note", "writeState(loc.stateDir, loc.stateFile, st); }\n    else {", "writeState(loc.stateDir, loc.stateFile, st); return ALLOW(); }\n    else {"],
   ["no reset at a new boundary", "if (cb && loc && st && st.compact !== cb.id) {", "if (false) {"],
   ["reset not persisted when the call stays silent", "    writeState(loc.stateDir, loc.stateFile, st);          // persisted even", "    // writeState(loc.stateDir, loc.stateFile, st);          // persisted even"],
   ["reset when the boundary is missing from the tail", ["if (cb && loc && st && st.compact !== cb.id) {", "compact: cb.id };\n    writeState"], ["if (loc && st && st.compact !== (cb ? cb.id : undefined)) {", "compact: cb ? cb.id : undefined };\n    writeState"]],
@@ -26,16 +37,16 @@ const M = [
   ["Stop never measures (newly crossed level ignored)", "if (o.tokens > 0 && o.level > 0 && !ev.stop_hook_active && o.level > ((st && st.fired) || 0)) {", "if (false) {"],
   ["Stop repeats at an unchanged level (>= instead of >)", "o.level > ((st && st.fired) || 0)) {", "o.level >= ((st && st.fired) || 0)) {"],
   ["Stop's new-level block ignores stop_hook_active", "if (o.tokens > 0 && o.level > 0 && !ev.stop_hook_active &&", "if (o.tokens > 0 && o.level > 0 &&"],
-  ["Stop's new-level block spends no block", "{ ...next, blocked: o.level }", "{ ...next }"],
+  ["Stop's new-level block spends no block", "{ ...next, blocked: o.level, ...(noteOwed", "{ ...next, ...(noteOwed"],
   ["synthetic records are measured", '.filter((l) => !isSynthetic(l))', ".filter((l) => true)"],
   ["the tail always drops its first line", "if (buf[0] === 0x0a) return buf.subarray(1).toString(\"utf8\");", "if (false) return \"\";"],
   ["an override that is not a whole thousand is rounded", "const lineText = line % 1000 === 0 ?", "const lineText = true ?"],
   ["history resets at every event (no state kept)", "return o.st || { fired: 0", "return { fired: 0"],
   ["Stop falls back to the saved banner when the transcript is unreadable", "if (!o) return ALLOW();", "if (!o) { const s0 = readState(loc.stateFile); if (s0 && s0.fired > (s0.surfaced || 0) && typeof s0.banner === \"string\") { process.stdout.write(JSON.stringify({ decision: \"block\", reason: s0.banner })); process.exit(0); } return ALLOW(); }"],
   ["a nested synthetic-model field drops the record (raw-line match)", 'try { const e = JSON.parse(line); return !!(e && e.message && e.message.model === "<synthetic>"); } catch { return false; }', 'return /"model"\\s*:\\s*"<synthetic>"/.test(line);'],
-  ["a newly discovered Stop level blocks even when the block cannot be recorded", "if (!writeState(loc.stateDir, loc.stateFile, { ...next, blocked: o.level })) return ALLOW();", "writeState(loc.stateDir, loc.stateFile, { ...next, blocked: o.level });"],
+  ["a newly discovered Stop level blocks even when the block cannot be recorded", "if (!writeState(loc.stateDir, loc.stateFile, { ...next, blocked: o.level, ...(noteOwed ? { note: 1 } : {}) })) return ALLOW();", "writeState(loc.stateDir, loc.stateFile, { ...next, blocked: o.level, ...(noteOwed ? { note: 1 } : {}) });"],
   ["abs warn env override ignored", 'absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS", 150_000)', "150_000"],
-  ["abs hard env override ignored", 'absTokens(process.env, "WORKFLOW_KIT_CONTEXT_ABS_HARD_TOKENS", 180_000)', "180_000"],
+  ["the retired hard-line override is honoured again", "const absLine = absTokens(process.env, \"WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS\", 150_000);", "const absLine = absTokens(process.env, \"WORKFLOW_KIT_CONTEXT_ABS_HARD_TOKENS\", absTokens(process.env, \"WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS\", 150_000));"],
   ["malformed abs override parsed loosely", 'const v = /^\\d+$/.test(raw) ? Number(raw) : NaN;\n  return Number.isSafeInteger', 'const v = parseInt(raw, 10);\n  return Number.isSafeInteger'],
 ];
 const run = () => spawnSync(process.execPath, ["--test", "tests/context-pressure.test.mjs"], { cwd: kit, encoding: "utf8" });
