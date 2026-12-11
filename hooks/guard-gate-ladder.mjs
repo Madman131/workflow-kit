@@ -211,7 +211,8 @@ export const CONTRACT =
   `              hurts (1) the Owner/user, (2) the usability of the product, or (3) the\n` +
   `              FUNCTIONALITY of the code — and by what mechanism?\n` +
   `              Blank => NOTE — but the strict list (money, someone else getting in,\n` +
-  `              irreversible or prod write) AND gate-ran-lighter-than-mandate screen FIRST;\n` +
+  `              irreversible or prod write, unless the stakes line says that loss is\n` +
+  `              fine) AND gate-ran-lighter-than-mandate screen FIRST;\n` +
   `              none of those exit here.\n` +
   `              A NOTE is RECORDED here and ships with the change. Dropping is not noting.\n` +
   `    REAL?     does it happen in that ordinary use, on the candidate as shipped?\n` +

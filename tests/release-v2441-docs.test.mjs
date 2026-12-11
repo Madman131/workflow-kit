@@ -22,7 +22,7 @@ test("both seat definitions defer to REVIEW for HARM and NOTE and carry no parti
 });
 
 test("REVIEW still defines HARM with the unproven-mitigation clause the seats now defer to", () => {
-  assert.match(flat("core/REVIEW.md"), /An unproven mitigation or backstop claim is a HARM \(name the check that would prove it\)\./);
+  assert.match(flat("core/REVIEW.md"), /An unproven mitigation or backstop claim is a HARM only if its failure would be one \(name the check that would prove it\)\./);
 });
 
 test("the README note says what changed and that adopters byte-copy the two files", () => {
