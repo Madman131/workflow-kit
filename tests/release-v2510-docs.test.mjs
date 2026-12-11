@@ -16,12 +16,6 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 // The seat files and the cell of core/GATES.md § Model · effort matrix each binds (a test holds the file to the cell).
 const SEATS = { "agents/cold-reviewer.md": "high", "agents/frontier-consult.md": "xhigh" };
 
-test("version is 2.51.0 everywhere", () => {
-  assert.equal(read("VERSION").trim(), "2.51.0");
-  assert.equal(JSON.parse(read("package.json")).version, "2.51.0");
-  assert.match(read("README.md"), /^# workflow-kit — v2\.51\.0$/m);
-});
-
 test("every kit seat file declares a valid effort, and the two Claude seats bind their matrix cells", () => {
   const files = readdirSync(path.join(KIT, "agents")).filter((f) => f.endsWith(".md")).map((f) => `agents/${f}`).sort();
   assert.deepEqual(files, Object.keys(SEATS).sort(), "a new kit seat file must be added to SEATS with its matrix cell");
