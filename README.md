@@ -1,4 +1,4 @@
-# workflow-kit — v2.52.0
+# workflow-kit — v2.54.0
 
 ## How to start a build
 
@@ -11,6 +11,25 @@
 3. **Either lane works.** Claude Code and Codex run both routes. A **mixed pair** (Architect in one
    harness, PM in the other) has no shared messaging tool, so it runs **file-only**: the durable program
    record carries directions and consults.
+
+## What's new in v2.54.0 — a landing no longer stops a thread, and the 150k line says keep working
+
+- **Why.** Lifty's PM stopped at a landing with 11% of its context used and sat idle all night; Josh: "the pause was not necessary. could have gotten alot more work done overnight". v2.52.0 told every thread to stop and restart at about 180k tokens, which is 18% of a 1M window. The probe behind it showed 334 of 352 compactions came after an idle hour, so stopping a busy thread makes the risk it was meant to avoid.
+- **A landing never stops a thread.** `skills/orchestrate/SKILL.md`, `skills/architect-build/SKILL.md` § Thread restart and `templates/CLAUDE.md.tmpl`: report it, write the digest (`/thread-restart` Step 1 only: Step 2 asks the Owner to `/clear` and ends the turn, so it belongs to a real restart), go on to the next approved chip. A chip waiting on a push GO does not stop the next one being built locally; the GO itself is unchanged and nothing is pushed without it. `templates/AGENTS.md.tmpl` (Codex has no sensor): digest at a landing (Step 1 only) and go on; the full restart only when a corrected thread returns to obsolete work (after an auto-compaction it re-reads the snapshot, as before).
+- **One absolute line, a note and never a stop.** `hooks/sensor-context-pressure.mjs` now has ONE absolute line at 150,000 tokens (`WORKFLOW_KIT_CONTEXT_ABS_WARN_TOKENS`). Crossing it tells the thread to save or refresh its digest and keep working. It is not an Owner banner, is not enforced as the first line of a message and never says stop or restart. The 180,000 line and `WORKFLOW_KIT_CONTEXT_ABS_HARD_TOKENS` are gone. The 50% and 70% lines are exactly as they were, banners and enforcement included. The one-time Stop announcement stays, now for the note, because a thread that crosses the line in a turn of reads and goes idle is the risk. The compaction reset stays.
+- **Shorter, not longer.** The CLAUDE template's Thread restart line is 7 bytes shorter, so every adopter's `CLAUDE.md` stays inside its cap.
+- **Tests.** Each changed hook branch has a test and a mutation proof (`node scripts/mutate-context-alarm.mjs`).
+- **Limits, stated.** A thread that already announced v2.52.0's 180k hard stop keeps that saved state until its next compaction (only the kit's own checkout and staged, unpushed adopter branches carry v2.52.0). The percent banner governs when it and the 150k note arrive together. Whether the desktop writes the final assistant record before Stop runs is still unproven (the Stop note is best effort). `skills/orchestrate/SKILL.md` is mirrored into `~/.claude/skills` and `~/.agents/skills`, so the "orchestrate user-install parity" rung stays red until the install is synced after the merge.
+- **Adopters.** Byte-copy `hooks/sensor-context-pressure.mjs` into both hook trees; copy the new sentences into `CLAUDE.md` § Thread restart, `AGENTS.md` § Thread restart and the orchestrate and architect-build skills. No `settings.json` change and no new hook event, so no re-trust.
+
+## What's new in v2.53.0 — RULE #1 asks what the Owner will meet in an ordinary month
+
+- **Why.** In the Lifty thread the gate chased a once-in-a-blue-moon lost set for rounds while the Owner said plainly that a lost set is no big deal. The rule had said "harm to the Owner", and an agent read a rare, reproducible case as harm. Josh approved the new wording on 2026-12-11.
+- **The rule.** A finding blocks only if you can name the moment in an ordinary month of the Owner's use when it hurts him, the product's usability or the code's function, seen or unseen. A rarer case is a NOTE: listed, shipped, never chased. Money, someone else getting in and anything that cannot be undone stay strict (the strict list), unless the Owner has said that loss is fine.
+- **Stakes in the Owner's words.** `core/BINDINGS.md` carries two lines per repo: what is fine to lose once in a while, and what is never fine. A blank line means ask once, before the first gate.
+- **Two failed reviews stop the work.** The Owner is asked first whether to live with the problem, with how often it would happen and the total spent. A NO-GO or successor offers "leave it" first.
+- **Shorter, not longer.** The RULE #1 entry shrank by more than a third (5.4 KB to 3.1 KB); `core/FOUNDATIONS.md`, `core/WORKFLOW.md` and `core/REVIEW.md` all got smaller. Deleted: "a confirmed invariant" and "a trigger that FIRES forbids DEFER" (both forced chases of cases the Owner never meets), and Precedence now covers only the strict list. No new hook, controller or form.
+- **Adopters.** Byte-copy `core/FOUNDATIONS.md`, `core/WORKFLOW.md`, `core/REVIEW.md`, `core/GATES.md`, `core/ARTIFACT_CLASS.md`, `core/OPERATE.md`, `agents/cold-reviewer.md` and `guard-gate-ladder.mjs`; update the Codex seat's instructions from `templates/codex-cold-reviewer.toml.tmpl` keeping the repo's model binding; copy `CHIP_BRIEF.md` and `RUNG_ZERO.md` into the orchestrate skill; add the two stakes lines to `core/BINDINGS.md` and the "leave it first" sentence to rule 8 of `core/OWNER_COMMS.md`. No `settings.json` change.
 
 ## What's new in v2.52.0 — the context alarm speaks before the app's real compactions
 
@@ -703,7 +722,7 @@ sensor or a report, fails open, and ships with the two-polarity test the mutatio
   the newest usage record from the transcript tail, resolves the window (override, `[1m]` marker, a
   dated list of 1M families, size inference, else an *assumed* 200k — and says which), and at 50% of
   it, then once per further 10%, tells the model the thread-restart digest is **owed** (v2.37.1: two levels, 50% and 70%, enforced at Stop; v2.52.0: also
-  absolute lines at 150k and 180k tokens, and the levels reset at each compaction) — before
+  an absolute line at 150k tokens, which v2.54.0 made a keep-working note, and the levels reset at each compaction) — before
   auto-compaction writes a lossy one. Self-keyed triggers fail; this is the external one.
 - **A worktree census.** `scripts/worktree-census.mjs` classifies every worktree from git facts into a
   cleanup plan (remove-safe / salvage / inspect / keep, a reason each) and **never removes anything**.

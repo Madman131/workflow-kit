@@ -67,7 +67,7 @@ const generalise = (s) => SUBS.reduce((x, [a, b]) => x.split(a).join(b), s);
 const ADD_10 = [" The house form writes the name in capitals; the sensor matches the name in any case.", ", written as rule 8 says"];
 const ADD_8 = [
   // the lead and the kit sentences that sit inside the bullets
-  `Give case-specific reasons, never a claim that every proposal passes: say why this choice is ${O}'s, and name any actual host rejection or explicit budget boundary. Recommend decline or defer if the principles argue against the action. An exact packet link may supplement the ask, never replace it. `,
+  `A proposal to fix something offers "leave it" first, with how often it would happen; the push ask lists what was left. Give case-specific reasons, never a claim that every proposal passes: say why this choice is ${O}'s, and name any actual host rejection or explicit budget boundary. Recommend decline or defer if the principles argue against the action. An exact packet link may supplement the ask, never replace it. `,
   ` A defect or missing route in the installed workflow kit is such a step: name the gap, its evidence path and the project action it holds, if any. ${O} forwards it to the Workflow-Kit Architect for remediation.`,
   // the closing paragraphs
   ` These are the only two labels, and an ask never trails a paragraph of prose. This is no licence to re-issue tool prompts, retry a rejected transmission or widen an authorization.`,
