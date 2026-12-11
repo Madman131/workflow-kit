@@ -19,11 +19,10 @@ defects in work that should never have reached them. Rung zero is those checks.
 
 **Before seats: record expected/observed exact model+effort (a Claude seat's: requested via file or parameter, never self-reported); mismatch reports and blocks substitution.**
 
-**Precedence (`core/WORKFLOW.md` § Gate — the FULL set, not this line) and the carve-outs**
-(irreversible · prod write · gate-ran-lighter-than-mandate) **screen FIRST — a FINDING in those
-classes never exits as a NOTE; then RULE #1** (`core/FOUNDATIONS.md` § Principles): harm
-to the Owner/user, product's usability, or code's FUNCTIONALITY — plus its mechanism, a causal
-path, not a diagnosis. Everything else is a NOTE — **recorded**, never dropped. **Noting is free; chasing owes the
+**The strict list (money · someone else getting in · what cannot be undone) and
+gate-ran-lighter-than-mandate screen FIRST — a FINDING there never exits as a NOTE; then RULE #1**
+(`core/FOUNDATIONS.md` § Principles): the ordinary-month moment it hurts the Owner/user, the product's
+usability, or the code's FUNCTIONALITY, and how — a causal path, not a diagnosis? Everything else is a NOTE — **recorded**, never dropped. **Noting is free; chasing owes the
 work.**
 
 ---

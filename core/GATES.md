@@ -100,8 +100,7 @@ done" is the failure this heading exists to prevent.*
 
 *Two riders on the PM `DEFER` disposition, read at disposition time — what a legitimate `DEFER`
 additionally owes. The disposition **doctrine** — the rubric, **Precedence**, the round policy — is
-`core/WORKFLOW.md` § Gate, in full and without a copy here. Distinct from **Precedence** — which forbids `DEFER`ring a *confirmed
-material* failure at all; these two fire on a `DEFER` that is individually legitimate.*
+`core/WORKFLOW.md` § Gate, in full and without a copy here. Distinct from **Precedence** — which forbids `DEFER`ring a strict-list failure on rarity; these two fire on a `DEFER` that is individually legitimate.*
 
 - **Self-contradiction ESCALATEs — never a silent PM-DEFER.** Before finalizing any `DEFER`, ask:
   *does deferring this leave the change contradicting its own stated purpose, or a named invariant it

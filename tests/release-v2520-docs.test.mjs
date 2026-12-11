@@ -10,12 +10,6 @@ const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(path.join(KIT, p), "utf8");
 const flat = (p) => read(p).replace(/\s+/g, " ");
 
-test("version is 2.52.0 everywhere", () => {
-  assert.equal(read("VERSION").trim(), "2.52.0");
-  assert.equal(JSON.parse(read("package.json")).version, "2.52.0");
-  assert.match(read("README.md"), /^# workflow-kit — v2\.52\.0$/m);
-});
-
 test("the release note states the lines, the reset, the no-idle-warning decision and the adopter step", () => {
   const r = flat("README.md");
   assert.ok(r.indexOf("## What's new in v2.52.0") < r.indexOf("## What's new in v2.51.0"));

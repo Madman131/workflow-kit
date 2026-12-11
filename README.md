@@ -1,4 +1,4 @@
-# workflow-kit — v2.52.0
+# workflow-kit — v2.53.0
 
 ## How to start a build
 
@@ -11,6 +11,15 @@
 3. **Either lane works.** Claude Code and Codex run both routes. A **mixed pair** (Architect in one
    harness, PM in the other) has no shared messaging tool, so it runs **file-only**: the durable program
    record carries directions and consults.
+
+## What's new in v2.53.0 — RULE #1 asks what the Owner will meet in an ordinary month
+
+- **Why.** In the Lifty thread the gate chased a once-in-a-blue-moon lost set for rounds while the Owner said plainly that a lost set is no big deal. The rule had said "harm to the Owner", and an agent read a rare, reproducible case as harm. Josh approved the new wording on 2026-12-11.
+- **The rule.** A finding blocks only if you can name the moment in an ordinary month of the Owner's use when it hurts him, the product's usability or the code's function, seen or unseen. A rarer case is a NOTE: listed, shipped, never chased. Money, someone else getting in and anything that cannot be undone stay strict (the strict list), unless the Owner has said that loss is fine.
+- **Stakes in the Owner's words.** `core/BINDINGS.md` carries two lines per repo: what is fine to lose once in a while, and what is never fine. A blank line means ask once, before the first gate.
+- **Two failed reviews stop the work.** The Owner is asked first whether to live with the problem, with how often it would happen and the total spent. A NO-GO or successor offers "leave it" first.
+- **Shorter, not longer.** The RULE #1 entry shrank by more than a third (5.4 KB to 3.4 KB); `core/FOUNDATIONS.md`, `core/WORKFLOW.md` and `core/REVIEW.md` all got smaller. Deleted: "a confirmed invariant" and "a trigger that FIRES forbids DEFER" (both forced chases of cases the Owner never meets), and Precedence now covers only the strict list. No new hook, controller or form.
+- **Adopters.** Byte-copy `core/FOUNDATIONS.md`, `core/WORKFLOW.md`, `core/REVIEW.md`, `core/GATES.md`, the cold-reviewer seat files and `guard-gate-ladder.mjs`; copy `CHIP_BRIEF.md` and `RUNG_ZERO.md` into the orchestrate skill; add the two stakes lines to `core/BINDINGS.md` and the "leave it first" sentence to rule 8 of `core/OWNER_COMMS.md`. No `settings.json` change.
 
 ## What's new in v2.52.0 — the context alarm speaks before the app's real compactions
 

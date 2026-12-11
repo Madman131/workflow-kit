@@ -18,7 +18,7 @@ const blob = (rel) => { const b = readFileSync(path.join(KIT, rel)); return crea
 
 test("findings-only seats: HARM is a reachable failure, the verdict is derived, only a CONFIRMED HARM stops work", () => {
   const r = flat("core/REVIEW.md");
-  assert.match(r, /\*\*A seat returns findings or `NO FINDINGS`, each HARM or a NOTE\.\*\* \*\*HARM\*\* is a concrete reachable failure: the inputs and state the system actually produces → what breaks, with file:line\./);
+  assert.match(r, /\*\*A seat returns findings or `NO FINDINGS`, each HARM or a NOTE\.\*\* \*\*HARM\*\* is a concrete failure met in ordinary use, or reachable on the strict list: the inputs and state the system actually produces → what breaks, with file:line\./);
   assert.match(r, /a harm claim with no reachable failure is a NOTE/);
   assert.match(r, /a harm claim with no reachable failure is a NOTE\. An unproven mitigation or backstop claim is a HARM \(name the check that would prove it\)\./);
   assert.match(r, /a finding that needs an input the system cannot produce is a NOTE/);

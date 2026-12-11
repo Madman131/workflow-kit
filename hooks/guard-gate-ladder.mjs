@@ -207,19 +207,23 @@ export const CONTRACT =
   `the changeset's PM record must carry this complete block:\n\n` +
   `GATE ROUND <n> · changeset <name> · verdict <GO|NO-GO> · HARM-PASSING <h> · NOTES <k>\n` +
   `  <finding> — <severity>\n` +
-  `    HARM?     does this hurt (1) the Owner/user, (2) the usability of the product, or\n` +
-  `              (3) the FUNCTIONALITY of the code — and by what mechanism?\n` +
-  `              Blank => NOTE — but Precedence AND the carve-outs (irreversible, prod write,\n` +
-  `              gate-ran-lighter-than-mandate) screen FIRST; none of those exit here.\n` +
+  `    HARM?     can you name the moment in an ordinary month of the Owner's use when this\n` +
+  `              hurts (1) the Owner/user, (2) the usability of the product, or (3) the\n` +
+  `              FUNCTIONALITY of the code — and by what mechanism?\n` +
+  `              Blank => NOTE — but the strict list (money, someone else getting in,\n` +
+  `              irreversible or prod write) AND gate-ran-lighter-than-mandate screen FIRST;\n` +
+  `              none of those exit here.\n` +
   `              A NOTE is RECORDED here and ships with the change. Dropping is not noting.\n` +
-  `    REAL?     does it occur in the DECLARED threat model? No => DEFER + the failed trigger.\n` +
+  `    REAL?     does it happen in that ordinary use, on the candidate as shipped?\n` +
+  `              No => DEFER + the failed trigger.\n` +
   `    SCOPE?    the FEATURE asked for, or machinery you wrote about yourself? A self-authored\n` +
   `              invariant => fix the SENTENCE, never the code.\n` +
-  `    WORTH IT? does the harm named above outweigh the cost of chasing it?\n` +
+  `    WORTH IT? does the harm named above outweigh the total spent so far plus this fix?\n` +
   `    → REMEDIATE | DEFER | DECLINE | ESCALATE (+ reason)\n` +
   `  LADDER: continue | STOP-AND-ESCALATE\n\n` +
-  `Questions run IN ORDER, first exit wins. RULE #1: a finding BLOCKS only if it names harm to one\n` +
-  `of those three targets plus the mechanism reaching it. Everything NOT screened out above is a\n` +
+  `Questions run IN ORDER, first exit wins. RULE #1: a finding BLOCKS only if you can name the\n` +
+  `ordinary-month moment it hurts one of those three targets, and how.\n` +
+  `Everything NOT screened out above is a\n` +
   `NOTE — recorded, shipped, never chased. Dropping a harmless finding is FREE; chasing one owes the\n` +
   `work. A NOTE on a reviewer-rated BLOCKER/HIGH owes the FAILED HARM: which targets you tested and\n` +
   `why each does not reach. Every\n` +
