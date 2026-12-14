@@ -36,7 +36,7 @@ decisions and milestone. It does not authorize new scope, push, deployment, or l
 
 ## Thread restart
 Codex twin: `AGENTS.md` § Thread restart.
-1. At EVERY chip landing, after merge and closeout, the Architect reports the landing (landed SHA and actuals) to the Owner, writes a pointer-style digest (`/thread-restart` Step 1 only) and goes on to the next approved chip, even with a push GO pending (nothing is pushed without it).
+1. At EVERY chip landing the Architect FIRST ensures the next approved chip's first step is running (PM dispatches; no Owner yes), THEN writes a pointer-style digest (`/thread-restart` Step 1 only) and reports. Only the program's finished report (no chip left) may end a turn with nothing running.
 2. Mid-chip, follow the context-pressure sensor's banners (`.claude/hooks/sensor-context-pressure.mjs`): ~50% restart at the next safe breakpoint; ~70% stop and restart before further work; the 150k-token note says save or refresh the digest and keep working.
 
 ## Quiet continuity

@@ -41,7 +41,7 @@ test("the skills and the template tell an agent about the absolute lines", () =>
     if (f.includes("architect")) assert.match(s, /the 150k-token note says save or refresh the digest and keep working/, f);
     assert.match(s, /~70% stop and restart before further work/, f);
   }
-  assert.match(flat("templates/CLAUDE.md.tmpl"), /at ~70% context \(the sensor's hard-stop banner\) stop and restart/);
+  assert.match(flat("templates/CLAUDE.md.tmpl"), /at ~70% \(the sensor's hard-stop banner\) stop and restart/);
 });
 
 test("the probe receipt names its evidence, its numbers and what it does not prove", () => {

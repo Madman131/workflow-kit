@@ -1,4 +1,4 @@
-// v2.54.0 KIT-NO-PAUSE: the version, the release note, and the kit texts that say a landing never stops a thread.
+// v2.54.0 KIT-NO-PAUSE: the release note (the version pin moved to release-v2550-docs.test.mjs in v2.55.0), and the kit texts that say a landing never stops a thread.
 // The sensor itself is pinned by tests/context-pressure.test.mjs (and mutation-proved by scripts/mutate-context-alarm.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -10,12 +10,6 @@ const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(path.join(KIT, p), "utf8");
 const flat = (p) => read(p).replace(/\s+/g, " ");
 const section = (s, from) => { const i = s.indexOf(from); assert.ok(i >= 0, `${from} present`); return s.slice(i, i + 1600); };
-
-test("version is 2.54.0 everywhere", () => {
-  assert.equal(read("VERSION").trim(), "2.54.0");
-  assert.equal(JSON.parse(read("package.json")).version, "2.54.0");
-  assert.match(read("README.md"), /^# workflow-kit — v2\.54\.0$/m);
-});
 
 test("the release note states the landing rule, the one line, what stayed and the adopter step", () => {
   const r = flat("README.md");
@@ -44,7 +38,8 @@ test("a landing never stops a thread: the PM skill, the Architect skill and the 
   const pm = section(flat("skills/orchestrate/SKILL.md"), "## Thread restart");
   const ar = section(flat("skills/architect-build/SKILL.md"), "## Thread restart");
   for (const [who, s] of [["PM", pm], ["Architect", ar]]) {
-    assert.match(s, /writes a pointer-style digest \(`\/thread-restart` Step 1 only\) and goes on to the next approved chip, even with a push GO pending \(nothing is pushed without it\)/, who);
+    // v2.55.0: the order is start-then-report; tests/release-v2550-docs.test.mjs pins it. Here: the landing still does not stop, and the Owner's yes is not needed to start the next chip.
+    assert.match(s, /no Owner yes\)/, who);
     assert.doesNotMatch(s, /and stops/, `${who}: the landing no longer ends in a stop`);
     assert.doesNotMatch(s, /150k\/180k|180k/, who);
   }
@@ -52,15 +47,15 @@ test("a landing never stops a thread: the PM skill, the Architect skill and the 
     assert.match(ar, /the 150k-token note says save or refresh the digest and keep working/);
   }
   const t = section(flat("templates/CLAUDE.md.tmpl"), "## Thread restart");
-  assert.match(t, /At EVERY chip landing report it, write a digest \(`\/thread-restart` Step 1 only\) and go on to the next approved chip; at ~70% context \(the sensor's hard-stop banner\) stop and restart\./);
+  assert.match(t, /At EVERY chip landing start the next approved chip, THEN write a digest \(`\/thread-restart` Step 1 only\) and report; at ~70% \(the sensor's hard-stop banner\) stop and restart\./);
   assert.doesNotMatch(t, /and stop;|180k/);
-  // the adopter CLAUDE.md caps are tight: the new line is no longer than the old one (189 bytes for the changed sentence)
-  const sentence = read("templates/CLAUDE.md.tmpl").split("\n").find((l) => l.startsWith("At EVERY chip landing report it")).split(" Codex twin:")[0];
+  // the adopter CLAUDE.md caps are tight: the new line is no longer than the old one (v2.55.0: no longer than v2.54.0's 189 bytes)
+  const sentence = read("templates/CLAUDE.md.tmpl").split("\n").find((l) => l.startsWith("At EVERY chip landing start the next")).split(" Codex twin:")[0];
   assert.ok(Buffer.byteLength(sentence) <= 189, `the template sentence is ${Buffer.byteLength(sentence)} bytes`);
 });
 
-test("the Codex template: digest at a landing and go on; restart only after a compaction or a corrected thread", () => {
+test("the Codex template: restart only after a compaction or a corrected thread (the landing order is pinned in release-v2550)", () => {
   const s = section(flat("templates/AGENTS.md.tmpl"), "## Thread restart");
-  assert.match(s, /Run `\/thread-restart` Step 1 only at EVERY chip landing and go on; run all of it only when a corrected thread returns to obsolete work/);
+  assert.match(s, /At EVERY landing start the next approved chip, run `\/thread-restart` Step 1 only, THEN report; run all of it only when a corrected thread returns to obsolete work/);
   assert.match(s, /No token sensor, so no percentage trigger/);
 });
