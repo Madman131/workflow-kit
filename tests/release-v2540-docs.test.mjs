@@ -39,7 +39,7 @@ test("a landing never stops a thread: the PM skill, the Architect skill and the 
   const ar = section(flat("skills/architect-build/SKILL.md"), "## Thread restart");
   for (const [who, s] of [["PM", pm], ["Architect", ar]]) {
     // v2.55.0: the order is start-then-report; tests/release-v2550-docs.test.mjs pins it. Here: the landing still does not stop, and the Owner's yes is not needed to start the next chip.
-    assert.match(s, /\(no Owner yes\)/, who);
+    assert.match(s, /no Owner yes\)/, who);
     assert.doesNotMatch(s, /and stops/, `${who}: the landing no longer ends in a stop`);
     assert.doesNotMatch(s, /150k\/180k|180k/, who);
   }

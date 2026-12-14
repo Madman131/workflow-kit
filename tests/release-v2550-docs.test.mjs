@@ -35,8 +35,9 @@ test("version is 2.55.0 everywhere", () => {
 
 test("the release note states the order, the finished-report branch, the byte cost, the banked check and the adopter step", () => {
   const n = note(flat("README.md"), "## What's new in v2.55.0", "## What's new in v2.54.0");
-  assert.match(n, /FIRST start the next approved chip's first step in the background/);
-  assert.match(n, /THEN write the digest \(`\/thread-restart` Step 1 only\) and report the landing/);
+  // ORDERED, as one instruction: two separate phrase checks also pass with the report put first.
+  assert.match(n, /at every chip landing FIRST start the next approved chip's first step in the background \(dispatch its Builder or seat, or launch its work as a background task\), THEN write the digest \(`\/thread-restart` Step 1 only\) and report the landing\./);
+  assert.match(n, /the PM does the dispatching; `skills\/architect-build\/SKILL\.md` has the Architect only make sure that first step is running before it reports/);
   assert.match(n, /needs no Owner yes/);
   assert.match(n, /With no approved chip left there is nothing to start: the report is the program's finished report/);
   assert.match(n, /Only the program's finished report may end a turn with nothing running/);
@@ -49,15 +50,16 @@ test("the release note states the order, the finished-report branch, the byte co
 });
 
 const SKILLS = [
-  ["PM skill", "skills/orchestrate/SKILL.md", "PM"],
-  ["Architect skill", "skills/architect-build/SKILL.md", "Architect"],
+  ["PM skill", "skills/orchestrate/SKILL.md", "the PM FIRST starts the next approved chip's first step in the background (no Owner yes)"],
+  // The PM is the only dispatcher (ROUTING.md): the Architect makes sure the step runs, so it is never dispatched twice.
+  ["Architect skill", "skills/architect-build/SKILL.md", "the Architect FIRST ensures the next approved chip's first step is running (PM dispatches; no Owner yes)"],
 ];
 
-for (const [name, file, who] of SKILLS) {
+for (const [name, file, start] of SKILLS) {
   test(`${name}: start the next approved chip, THEN digest, THEN report`, () => {
     const s = section(file, "## Thread restart");
     assert.ok(
-      s.includes(`1. At EVERY chip landing the ${who} FIRST starts the next approved chip's first step in the background (no Owner yes), THEN writes a pointer-style digest (\`/thread-restart\` Step 1 only) and reports. Only the program's finished report (no chip left) may end a turn with nothing running.`),
+      s.includes(`1. At EVERY chip landing ${start}, THEN writes a pointer-style digest (\`/thread-restart\` Step 1 only) and reports. Only the program's finished report (no chip left) may end a turn with nothing running.`),
       "the landing sentence is present, word for word",
     );
     // the old order and an Owner ask are gone
@@ -99,7 +101,7 @@ test("Codex template: the same order; the paragraph grows by at most 5 bytes and
 test("the four texts agree: each starts the chip before it reports", () => {
   for (const f of ["skills/orchestrate/SKILL.md", "skills/architect-build/SKILL.md", "templates/CLAUDE.md.tmpl", "templates/AGENTS.md.tmpl"]) {
     const s = section(f, "## Thread restart");
-    assert.match(s, /(FIRST starts|start) the next approved chip/, f);
+    assert.match(s, /(FIRST starts|FIRST ensures|start) the next approved chip/, f);
     assert.match(s, /THEN (writes a pointer-style digest|write a digest|report)/, f);
     assert.doesNotMatch(s, /report(s)? (it|the landing)[^.;]*(and|then) (go|goes) on/i, f);
   }

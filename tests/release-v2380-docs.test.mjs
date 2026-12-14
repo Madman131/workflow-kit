@@ -24,7 +24,7 @@ test("PM skill carries clauses 1-4", () => {
 
 test("Architect skill carries clauses 1-2", () => {
   const s = section(flat("skills/architect-build/SKILL.md"), "## Thread restart");
-  assert.match(s, /At EVERY chip landing the Architect FIRST starts the next approved chip's first step in the background \(no Owner yes\), THEN writes a pointer-style digest \(`\/thread-restart` Step 1 only\) and reports\./);
+  assert.match(s, /At EVERY chip landing the Architect FIRST ensures the next approved chip's first step is running \(PM dispatches; no Owner yes\), THEN writes a pointer-style digest \(`\/thread-restart` Step 1 only\) and reports\./);
   assert.match(s, /~70% stop and restart before further work/);
   assert.match(s, LANE);
 });
