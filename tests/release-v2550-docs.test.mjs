@@ -27,11 +27,7 @@ const note = (r, from, to) => {
   return r.slice(i, j);
 };
 
-test("version is 2.55.0 everywhere", () => {
-  assert.equal(read("VERSION").trim(), "2.55.0");
-  assert.equal(JSON.parse(read("package.json")).version, "2.55.0");
-  assert.match(read("README.md"), /^# workflow-kit — v2\.55\.0$/m);
-});
+// the version pin moved to tests/release-v2560-docs.test.mjs in v2.56.0
 
 test("the release note states the order, the finished-report branch, the byte cost, the banked check and the adopter step", () => {
   const n = note(flat("README.md"), "## What's new in v2.55.0", "## What's new in v2.54.0");

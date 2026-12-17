@@ -33,9 +33,9 @@ test("orchestrate SKILL carries no-silent-stop and the Owner action staying last
 test("OWNER_COMMS rule 8 keeps the outstanding Owner action last and bounds the licence", () => {
   const t = flat("templates/OWNER_COMMS.md.tmpl");
   // D-267 (Owner ruling): the "EVERY later final response ENDS with that exact action" repeat clause stays gone. v2.50.0 re-pin: a turn with
-  // nothing new writes no report (rule 10 section 1), and rule 8 lists every open ask once, NEW first, in each report.
+  // nothing new writes no report (rule 10 section 1), and rule 8 lists every open ask once, in the order first asked, in each report (v2.56.0).
   assert.match(t, /A turn that stops only to wait on your own work \(a builder, a review, a test run, another thread\), or has nothing new for \{\{OWNER_NAME\}\}, updates the checklist and writes no update sentences/);
-  assert.match(t, /List every open ask once, NEW asks first, each tagged \*\*NEW\*\* or \*\*open since <time>\*\*\./);
+  assert.match(t, /List every open ask once, in the order it was first asked: a NEW ask goes at the end, never above an open one\. Tag each \*\*NEW\*\* or \*\*open since <time>\*\*\./);
   assert.doesNotMatch(t, /No change since my last message|A turn with nothing new is the divider and one line/, "v2.50.0: a quiet turn is the checklist, not a one-line report");
   assert.doesNotMatch(t, /stays silent where the host allows it/);
   assert.doesNotMatch(t, /Re-list an open ask only when something changed/, "the old repeat limit contradicts the new layout");
