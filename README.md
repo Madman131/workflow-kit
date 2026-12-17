@@ -1,4 +1,4 @@
-# workflow-kit — v2.55.0
+# workflow-kit — v2.56.0
 
 ## How to start a build
 
@@ -11,6 +11,14 @@
 3. **Either lane works.** Claude Code and Codex run both routes. A **mixed pair** (Architect in one
    harness, PM in the other) has no shared messaging tool, so it runs **file-only**: the durable program
    record carries directions and consults.
+
+## What's new in v2.56.0 — open asks keep their number; a new ask goes at the end
+
+- **Why.** Rule 8 said "NEW asks first". A thread that asked 1) a, 2) b and then reported a new question c showed 1) c, 2) a, 3) b while a and b were still open, so the Owner, answering by number, found every number moved. Josh asked for the fix himself on 2026-12-17: new questions go at the end of the unanswered ones.
+- **The rule.** `templates/OWNER_COMMS.md.tmpl` rule 8, first bullet: list every open ask once, in the order it was first asked; a NEW ask goes at the end, never above an open one; an answered ask drops out and the rest keep their order. The tags, the numbering from 1 in every report and "an open ask keeps its exact wording" are as before.
+- **Out.** No hook changes: the divider and stop-notice hooks never checked ask order. The v2.40.0 and v2.50.0 notes below stay as history.
+- **Tests.** `tests/release-v2560-docs.test.mjs` pins the sentence word for word and that "NEW asks first" is gone from the template; the v2.40.0 and v2.50.0 release tests moved to the new sentence, the v2.55.0 version pin moved to the v2.56.0 test, and the `tests/owner-divider.test.mjs` sample report now lists the open ask first and the NEW ask last.
+- **Adopters.** Replace that one sentence in `core/OWNER_COMMS.md` (keeping the repo's owner name) and update the kit-version stamp. No hook, no `settings.json` change.
 
 ## What's new in v2.55.0 — a landing starts the next chip before it reports
 
