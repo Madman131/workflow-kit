@@ -1,4 +1,4 @@
-# workflow-kit — v2.56.0
+# workflow-kit — v2.56.1
 
 ## How to start a build
 
@@ -11,6 +11,14 @@
 3. **Either lane works.** Claude Code and Codex run both routes. A **mixed pair** (Architect in one
    harness, PM in the other) has no shared messaging tool, so it runs **file-only**: the durable program
    record carries directions and consults.
+
+## What's new in v2.56.1 — a connector's send_message is not a worker dispatch
+
+- **Why.** The brief-rung guard's SEND half matched any tool whose name ends in `send_message`, so the Gmail connector's send (`{to, subject, body}`, no `session_id`) was denied as a cross-session send to an unreadable destination. The Owner's approved weekly email was blocked on 2026-12-20 and he sent it by hand.
+- **The rule.** A `…send_message` call is a worker dispatch only when its input names a session. A plain-object input with no `session_id` of its own passes untouched, with no ledger row. A `session_id` that is empty or not a string, and a missing or non-object input, still deny. The brief-write half, the session-chat exemptions and the `.*send_message` matcher are unchanged, so no hook re-trust is owed. An email send keeps its own approval rules.
+- **Limit, stated.** A worker tool that addressed its destination by another key (`to`, `threadId`) would now pass. The Claude and Codex session tools in use are exempt session chat already.
+- **Tests.** `tests/brief-rung.test.mjs` runs the registered command on the Gmail and Slack shapes and on the three payloads that still deny; `tests/release-v2561-docs.test.mjs` pins the version, this note and the BINDINGS sentence.
+- **Adopters.** Copy `hooks/guard-brief-rung.mjs` into both hook trees (a repo that carries its own variant makes the same edit by hand), make the same sentence change in `core/BINDINGS.md`, and update the kit-version stamp. No `settings.json` change.
 
 ## What's new in v2.56.0 — open asks keep their number; a new ask goes at the end
 
