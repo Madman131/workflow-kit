@@ -51,7 +51,10 @@
 //   · THE ATOMICITY ASSUMPTION IS INHERITED, NOT NEW. Adjudication rests on a single O_APPEND write
 //     of a small row being atomic — the property this ledger already stands on, with the same
 //     local-filesystem caveat it already carries. The kit gains no new platform surface here.
-//   · The SEND half binds a tool named `…send_message` (a worker dispatch), exactly as before v2.33.0.
+//   · The SEND half binds a `…send_message` tool addressed to a `session_id` (a worker dispatch). A call
+//     whose input is a plain object with no `session_id` of its own names no session (an email or chat
+//     connector's send_message) and passes untouched (v2.56.1); a missing or non-object input, and an
+//     empty or non-string `session_id`, still deny as an unreadable destination.
 //     Claude cross-session chat is NOT a dispatch: `SendMessage` and the desktop-forwarded
 //     `mcp__ccd_session_mgmt__send_message` pass untouched, and so does the Codex app's
 //     `mcp__codex_app__send_message_to_thread` — no hook stands between an Architect and its PM
@@ -666,6 +669,9 @@ export function main({ stdin = process.stdin, cwd = process.cwd(), emit = emitDe
       // Session chat, not a dispatch (v2.37.0): nothing stands between an Architect and its PM.
       return exit(0);
     } else if (isSendTool(input?.tool_name)) {
+      // No `session_id` of its own in a readable input: no session is addressed, so this is not a
+      // dispatch (v2.56.1: the Gmail connector's `{to, subject, body}` send shares the name suffix).
+      if (isPlainObject(input.tool_input) && !Object.hasOwn(input.tool_input, "session_id")) return exit(0);
       const dest = input?.tool_input?.session_id;
       // A send whose destination cannot be read still owes the rung — it is positively send-shaped.
       // `<unreadable-destination>` can never equal a sidecar's target, so it denies, which is the

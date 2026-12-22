@@ -102,6 +102,37 @@ test("the SEND half binds a send tool and nothing else — harness-specific by c
   assert.equal(isSendTool(undefined), false);
 });
 
+test("v2.56.1: a `…send_message` call is a dispatch only when its input names a session", () => {
+  const { dir, cleanup } = adopt();
+  try {
+    const settings = JSON.parse(readFileSync(path.join(dir, ".claude", "settings.json"), "utf8"));
+    const group = settings.hooks.PreToolUse.find((g) => g.matcher === ".*send_message");
+    const command = group.hooks.find((h) => /guard-brief-rung/.test(h.command)).command;
+    const ledger = path.join(dir, ".claude", "lane-ledger.jsonl");
+    const rows = () => (existsSync(ledger) ? readFileSync(ledger, "utf8") : "");
+    const run = (tool_name, tool_input) => {
+      const r = spawnSync("sh", ["-c", command], { encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
+        input: JSON.stringify({ session_id: "s1", tool_name, cwd: dir, tool_input }) });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout;
+    };
+    const before = rows();
+    // Connector sends address no session: silent, and no ledger row.
+    assert.equal(run("mcp__1f2d6179-3e70-447a-ba7a-552ed66ec315__send_message",
+      { to: ["someone@example.com"], subject: "Weekly note", body: "Hello." }), "", "the Gmail send passes");
+    assert.equal(run("mcp__slack__slack_send_message", { channel_id: "C1", message: "Hello." }), "", "the Slack send passes");
+    assert.equal(rows(), before, "a non-dispatch writes no ledger row");
+    // A named but unreadable session, and an unreadable input, still deny.
+    for (const [label, input] of [["empty session_id", { session_id: "" }], ["numeric session_id", { session_id: 7 }],
+      ["null session_id", { session_id: null }], ["string input", "worker-1"], ["array input", ["worker-1"]],
+      ["null input", null], ["no input", undefined]]) {
+      const out = run("mcp__other_harness__send_message", input);
+      assert.match(out, /"permissionDecision":"deny"/, label);
+      assert.match(out, /<unreadable-destination>/, label);
+    }
+  } finally { cleanup(); }
+});
+
 test("briefTargets reads BOTH lane payload shapes through the shared grammar, and dedupes", () => {
   const root = "/repo";
   const opts = { root, patchBase: root, briefPathDirs: [], toRepoRelative };

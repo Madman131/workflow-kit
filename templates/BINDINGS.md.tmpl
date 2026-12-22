@@ -87,7 +87,7 @@ rewritten by a plain shell command is invisible to them in either lane.)*
 in a denial, and note that it has TWO halves with different trigger conditions.
 
 - **Always live when the relevant hook is armed:** brief writes and worker-dispatch sends
-  (a tool named `…send_message`) need a fresh verification sidecar naming this session and dispatch.
+  (a `…send_message` tool addressed to a `session_id`) need a fresh verification sidecar naming this session and dispatch.
   Session chat between an Architect and its PM — Claude's `SendMessage`, its desktop-forwarded
   `mcp__ccd_session_mgmt__send_message`, and the Codex app's `mcp__codex_app__send_message_to_thread` —
   is not a dispatch and is not screened. No repair round is involved in this half.

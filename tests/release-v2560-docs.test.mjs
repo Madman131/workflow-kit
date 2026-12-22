@@ -23,11 +23,7 @@ const check = (tmplText) => {
   assert.equal(t.split("List every open ask once").length - 1, 1, "the ask-list sentence appears exactly once");
 };
 
-test("version is 2.56.0 everywhere", () => {
-  assert.equal(read("VERSION").trim(), "2.56.0");
-  assert.equal(JSON.parse(read("package.json")).version, "2.56.0");
-  assert.match(read("README.md"), /^# workflow-kit — v2\.56\.0$/m);
-});
+// the version pin moved to tests/release-v2561-docs.test.mjs in v2.56.1
 
 test("the template carries the approved sentence and no NEW-first wording", () => {
   check(read(TMPL));
