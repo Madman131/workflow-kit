@@ -901,7 +901,7 @@ hidden. The stated threat model is **cooperative-but-fallible agents, not intrus
   `sensor-stop-notice` Stop sensor (v2.40.0; blocks once, fails open), `pre-commit`, `check-doc-size.mjs`, `settings.json`, the gate runners, the `commands/*`
   dual-harness assets (`/thread-restart`), the `skills/*` bodies + `skill-shims/*` (`/humanize`,
   `/frontier-review`, `/architect-build`, `/boot`, `/closeout`, `/lane-declare`, `/sweep`, `/orchestrate`,
-  `/grilling`, `/kill-pass`), the `scripts/worktree-census.mjs` and `scripts/token-report.mjs` report tools, the `scripts/archive-plan.mjs` and `scripts/doctor-orphans.mjs` archive-step tools, the `scripts/kit-test-tmp.mjs` temp wrapper, the
+  `/grilling`, `/kill-pass`, `/consult`, `/panel`; `/consult` carries its runner, `skills/consult/scripts/expert.py`, which both call), the `scripts/worktree-census.mjs` and `scripts/token-report.mjs` report tools, the `scripts/archive-plan.mjs` and `scripts/doctor-orphans.mjs` archive-step tools, the `scripts/kit-test-tmp.mjs` temp wrapper, the
   `scripts/check-temp-paths.mjs` scan and `scripts/kit-models.json` (with the gate runners), the
   `agents/*` reviewer seat
   definitions (→ `.claude/agents/`), and `codex/config.toml` (→ `.codex/config.toml`).

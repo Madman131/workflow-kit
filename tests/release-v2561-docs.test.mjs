@@ -1,4 +1,4 @@
-// v2.56.1 KIT-BRIEF-RUNG-SEND: the version, the release note, and the BINDINGS sentence that says which
+// v2.56.1 KIT-BRIEF-RUNG-SEND: the release note, and the BINDINGS sentence that says which
 // `…send_message` calls owe the rung. The hook behaviour is tested in brief-rung.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -12,11 +12,7 @@ const flat = (s) => s.replace(/\s+/g, " ");
 const SENTENCE = "brief writes and worker-dispatch sends (a `…send_message` tool addressed to a `session_id`) need a fresh verification sidecar naming this session and dispatch.";
 const check = (text) => assert.ok(flat(text).includes(SENTENCE), "BINDINGS says which sends owe the rung");
 
-test("version is 2.56.1 everywhere", () => {
-  assert.equal(read("VERSION").trim(), "2.56.1");
-  assert.equal(JSON.parse(read("package.json")).version, "2.56.1");
-  assert.match(read("README.md"), /^# workflow-kit — v2\.56\.1$/m);
-});
+// the version pin moved to tests/release-v2570-docs.test.mjs in v2.57.0
 
 test("the release note states the rule", () => {
   const r = flat(read("README.md"));

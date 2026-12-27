@@ -1,4 +1,4 @@
-# workflow-kit — v2.56.1
+# workflow-kit — v2.57.0
 
 ## How to start a build
 
@@ -11,6 +11,17 @@
 3. **Either lane works.** Claude Code and Codex run both routes. A **mixed pair** (Architect in one
    harness, PM in the other) has no shared messaging tool, so it runs **file-only**: the durable program
    record carries directions and consults.
+
+## What's new in v2.57.0 — `/consult` and `/panel` ship with the kit
+
+- **Why.** The Owner built both on 2026-12-26 as personal skills on one computer. On 2026-12-27 the second computer did not have them, and neither would a new repo on any other. He asked for them in the kit so that every new repo starts with them.
+- **What they do.** `/consult` puts one short question to one outside adviser (Astra, Fable or Gemini Neon); `/panel` puts the same question to all three, independently and at once. The assistant already in the conversation writes the brief and answers. They are advice: never a gate, a gate seat, or permission to act, and the frontier cap in `core/GATES.md` is unchanged.
+- **How they ship.** `skills/consult/` (with its runner, `scripts/expert.py`), `skills/panel/`, and a shim per lane, installed by `init` like every other skill. The bodies are the Owner's own text with "the Owner" for his name, a word budget, and the repo's copy of the runner instead of one in the home directory.
+- **Works on another computer.** The runner takes each CLI from `~/.local/bin`, else from `PATH`, else from the two usual machine-wide folders, and keeps its scratch directory under `TMPDIR`. A CLI that is not installed is named as missing and the other advisers still answer.
+- **Needs, stated.** Python 3.9 or later and a signed-in `codex`, `claude` and `agy`; `agy` 1.2.17 is too old for the runner's flags and 1.6.4 has them. The kit does not install them or sign in.
+- **Limits, stated.** Astra here is `gpt-6.3-astra`, as in the Owner's own skill, while `scripts/kit-models.json` still binds the gate seats to `gpt-6.2-astra`. Where the personal skill is also installed, Claude Code uses the personal one; the two behave the same. The panel's phone and web connector is a separate service and is not part of the kit.
+- **Tests.** `tests/expert-panel-skill.test.mjs` adopts into a scratch repo and runs the commands the skills document against stub CLIs, so no model is called; `tests/release-v2570-docs.test.mjs` pins the version and this note.
+- **Adopters.** Nothing is owed: the Owner does not want a rollout to repos on a computer that already has the personal skills. Any repo that wants its own copy re-runs `init`, which adds the missing files and keeps the rest.
 
 ## What's new in v2.56.1 — a connector's send_message is not a worker dispatch
 
