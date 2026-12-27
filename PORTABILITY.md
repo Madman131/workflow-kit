@@ -840,6 +840,9 @@ with the gate runners, which read it. `init` never rewrites your `test` script: 
 
 ## External tool dependencies (only if you use the shipped runners)
 
+The `/consult` and `/panel` runner (installed with every `init`) needs `python3` 3.9 or later and a
+signed-in `codex`, `claude` and `agy`; an adviser whose CLI is not installed is reported missing.
+
 The gate runners are optional (`init --with-gate-runners`). They need tools you provide:
 - `codex-gate.sh` → the `codex` CLI (a ChatGPT-subscription session).
 - `cold-review-gemini.sh` → the `agy` CLI (an Antigravity / Google AI Pro subscription session) for

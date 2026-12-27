@@ -23,24 +23,28 @@ const init = spawnSync(process.execPath, [path.join(KIT, "bin", "init.mjs"), "--
 
 // What each real CLI prints for one clean answer, in the shape the runner parses.
 const ANSWER = {
-  codex: [{ type: "thread.started" }, { type: "turn.started" }, { type: "item.completed", item: { type: "agent_message", text: "from-codex" } }, { type: "turn.completed", usage: { output_tokens: 1 } }],
+  codex: [{ type: "thread.started" }, { type: "turn.started" }, { type: "item.completed", item: { type: "reasoning", text: "thinking" } }, { type: "item.completed", item: { type: "agent_message", text: "from-codex" } }, { type: "turn.completed", usage: { output_tokens: 1 } }],
   claude: [{ type: "result", subtype: "success", is_error: false, num_turns: 1, modelUsage: { "claude-fable-5-2": {} }, usage: {}, result: "from-claude" }],
   agy: [{ init: { model: "gemini-4-neon-high", permission_mode: "request-review" } }, { event: "step_update", step_update: { step_type: "agent_response" } }, { event: "result", result: { status: "SUCCESS", response: "from-agy", usage: {} } }],
 };
 let n = 0;
 // A computer: a HOME, the CLIs in ~/.local/bin, and optionally some only on PATH.
 function computer({ local = [], onPath = [], answers = {} } = {}) {
-  const home = path.join(root, `home-${n++}`), log = path.join(home, "log"), bin = path.join(home, "elsewhere");
+  const home = path.join(root, `home-${n++}`), log = path.join(home, "log"), bin = path.join(home, "elsewhere"), runtime = path.join(home, "runtime");
   mkdirSync(log, { recursive: true });
+  // A CLI from a package manager starts through a runtime (node, say) that sits in another PATH folder.
+  mkdirSync(runtime);
+  writeFileSync(path.join(runtime, "stub-runtime"), "#!/bin/sh\nexit 0\n");
+  chmodSync(path.join(runtime, "stub-runtime"), 0o755);
   const put = (dir, name) => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(log, `${name}.reply`), (answers[name] ?? ANSWER[name]).map((e) => JSON.stringify(e)).join("\n") + "\n");
-    writeFileSync(path.join(dir, name), `#!/bin/sh\nprintf '%s\\n' "$@" > '${log}/${name}.argv'\n/usr/bin/env > '${log}/${name}.env'\ncat > '${log}/${name}.stdin'\ncat '${log}/${name}.reply'\n`);
+    writeFileSync(path.join(dir, name), `#!/bin/sh\n${dir === bin ? "stub-runtime || exit 97\n" : ""}printf '%s\\n' "$@" > '${log}/${name}.argv'\n/usr/bin/env > '${log}/${name}.env'\ncat > '${log}/${name}.stdin'\ncat '${log}/${name}.reply'\n`);
     chmodSync(path.join(dir, name), 0o755);
   };
   for (const c of local) put(path.join(home, ".local", "bin"), c);
   for (const c of onPath) put(bin, c);
-  return { log, env: { HOME: home, PATH: `${bin}:${SYSTEM_PATH}`, TMPDIR: root, OPENAI_API_KEY: "invalid", ANTHROPIC_API_KEY: "invalid", GEMINI_API_KEY: "invalid" } };
+  return { log, env: { HOME: home, PATH: `${bin}:${runtime}:${SYSTEM_PATH}`, TMPDIR: root, OPENAI_API_KEY: "invalid", ANTHROPIC_API_KEY: "invalid", GEMINI_API_KEY: "invalid" } };
 }
 const launched = (pc) => readdirSync(pc.log).filter((f) => f.endsWith(".argv")).map((f) => f.slice(0, -5)).sort();
 const sh = (pc, script) => {
@@ -95,8 +99,8 @@ test("the documented /consult command asks only the named adviser, and shell tex
 
 test("another computer: a CLI found only on PATH is used, one not installed is named, the rest still answer", (t) => {
   const pc = computer({ local: ["codex"], onPath: ["claude"] });
-  // The runner also looks in the two machine-wide folders, which a scratch HOME cannot hide.
-  if (["/opt/homebrew/bin/agy", "/usr/local/bin/agy"].some((p) => existsSync(p))) return t.skip("this host has a machine-wide agy");
+  // The runner also looks in the machine-wide folders, which a scratch HOME cannot hide: never reach a real agy.
+  if (["/opt/homebrew/bin", "/usr/local/bin", ...SYSTEM_PATH.split(":")].some((d) => existsSync(path.join(d, "agy")))) return t.skip("this host has a machine-wide agy");
   const r = ask(pc, "panel --mode plan");
   assert.equal(r.status, 3, r.stderr);
   assert.equal(r.out.status, "partial");

@@ -80,7 +80,8 @@ def launch_spec(name, packet, wd):
     binary, model = MODELS[name]
     exe = find_cli(binary)
     env = {k:os.environ[k] for k in ("HOME","USER","LOGNAME","LANG","TERM","TMPDIR") if k in os.environ}
-    env["PATH"] = str(exe.parent)+":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    # The caller's PATH stays: a CLI installed by a package manager may need its runtime from there.
+    env["PATH"] = os.pathsep.join([str(exe.parent),os.environ.get("PATH") or os.defpath,"/opt/homebrew/bin","/usr/local/bin","/usr/bin","/bin","/usr/sbin","/sbin"])
     if name == "astra":
         args = ["--no-daemon","exec","--json","--ephemeral","--skip-git-repo-check",
                 "--ignore-user-config","--strict-config","-m",model,"-s","read-only","-C",wd]
@@ -121,6 +122,8 @@ def parse(name, raw):
             item=event["item"]
             if item["type"]=="error" and item.get("message","").startswith("Code Mode is unavailable because code-mode host is disabled."):
                 continue
+            if item["type"]=="reasoning":
+                continue   # a thinking summary, not an action
             if item["type"]!="agent_message":
                 raise Missing("Unexpected Codex action.")
             messages.append(item["text"])
